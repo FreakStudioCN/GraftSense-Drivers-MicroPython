@@ -72,7 +72,7 @@ def recover_after_check(motor: object, confirmed: bool = False) -> None:
 
 
 def run_profile(stages: tuple, armed: bool = False) -> None:
-    """有限时长普通调用；D供PC实时绘图，OBS保留计数/方向/模式/故障。"""
+    """有限时长普通调用；D供PC实时绘图，OBS记录正常采样，FAULT报告锁存故障。"""
     if not armed:
         print("Motion disabled. Check wiring and set ARM_MOTORS=True.")
         return
