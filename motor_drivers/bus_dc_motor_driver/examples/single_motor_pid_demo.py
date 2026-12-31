@@ -109,7 +109,6 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
         )
         print("PUBLIC_EXAMPLE_BEGIN,single_motor_pid_demo")
         print("PROTECTION", motor.get_feedback_protection())
-        previous_print = 0
         for stage, (targets, seconds, restart) in enumerate(stages, 1):
             if restart:
                 motor.stop_all()
@@ -124,6 +123,7 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
             for motor_id, gains in enumerate(PID_PARAMS, 1):
                 print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((stage, motor_id) + tuple(gains) + (PERIOD_MS,)))
             start = time.ticks_ms()
+            previous_print = -1
             last = None  # 本阶段首帧没有相邻控制周期。
             while time.ticks_diff(time.ticks_ms(), start) < seconds * 1000:
                 tick = time.ticks_ms()

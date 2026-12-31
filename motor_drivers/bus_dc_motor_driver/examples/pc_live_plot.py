@@ -434,8 +434,11 @@ def main() -> None:
                         + feedback_note
                     )
                     if public_example:
+                        prints = a[-50:, 19]
+                        prints = prints[prints >= 0]
+                        print_time = f"{np.mean(prints) / 1000:.3f} ms" if prints.size else "N/A"
                         info.set_text(
-                            f"Public BusDCMotor.update wall time {costs[0]:.3f} ms | previous print {costs[3]:.3f} ms | requested baud {args.baud}\n"
+                            f"Public BusDCMotor.update wall time {costs[0]:.3f} ms | previous print {print_time} | requested baud {args.baud}\n"
                             f"Raw feedback at {a[-1, 1]:.0f} ms nominal period; I2C/PID not separately profiled (-1 in CSV means unmeasured).\n"
                             "Online target reversal preserves motion between stages; zero/explicit-stop stages are separate cases."
                         )
@@ -455,15 +458,15 @@ def main() -> None:
             summary[phase] = dict(
                 period_ms=a[-1, 1], samples=len(a), motors=[response_metrics(last_reference_segment(selected, i), i) for i in range(4)]
             )
-            summary[phase]["timing_ms"] = {
-                name: (
-                    dict(mean=float(np.mean(a[:, col]) / 1000), p95=float(np.percentile(a[:, col], 95) / 1000), max=float(np.max(a[:, col]) / 1000))
-                    if np.all(a[:, col] >= 0)
+            summary[phase]["timing_ms"] = {}
+            for col, name in enumerate(COLUMNS[16:20], 16):
+                values = a[a[:, col] >= 0, col] / 1000
+                summary[phase]["timing_ms"][name] = (
+                    dict(mean=float(np.mean(values)), p95=float(np.percentile(values, 95)), max=float(np.max(values)))
+                    if values.size
                     else None
                 )
-                for name, col in zip(COLUMNS[16:20], range(16, 20))
-            }
-            dt = a[1:, 20] if public_example else a[:, 20]
+            dt = a[a[:, 20] >= 0, 20]
             summary[phase]["actual_period_ms"] = (
                 dict(mean=float(np.mean(dt)), p95=float(np.percentile(dt, 95)), max=float(np.max(dt))) if dt.size else None
             )

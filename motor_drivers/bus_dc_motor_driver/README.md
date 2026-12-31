@@ -417,7 +417,7 @@ python motor_drivers/bus_dc_motor_driver/examples/pc_live_plot.py --profile sing
 python motor_drivers/bus_dc_motor_driver/examples/pc_live_plot.py --profile four_motor_pid_demo --port COM8 --baud 921600 --run --seconds 6 --out four-reversal-01
 ```
 
-可选项目还包括 `performance_profile`、`tuning_profile`、`realtime_audit`、`i2c_benchmark`、`switch_benchmark`。端口以本机实际枚举为准，输出目录须不存在；PC需安装ffmpeg并加入PATH。明确 `--run` 后才上传并运行电机；先备份/读回校验并保存提交号和源码散列，等待15秒，不改设备 main.py。输出串口日志、CSV 和四路曲线录屏。单路和四路普通示例默认使用 100 ms 原始反馈，整定项目使用各路配置的测速窗口；普通示例的OBS行还记录累计计数/方向、电压、模式与故障。`loop_us`是正式update的墙钟耗时，I2C/PID未分别计时时CSV为-1、摘要为null，不作为有效耗时。普通示例的 control_dt_ms 取本阶段相邻两次有效更新的开始时间差，首帧记为 -1 并排除在周期统计外，只有一帧时周期统计为 null。阶段起点取首条新目标遥测，有一个遥测周期的定位误差。运行错误或关图会通知设备停止并限时等待采集线程，结束状态写入本次输出目录；退出时另尝试全关并回读。串口断线或回读失败时不能把线程退出当成物理停机确认。
+可选项目还包括 `performance_profile`、`tuning_profile`、`realtime_audit`、`i2c_benchmark`、`switch_benchmark`。端口以本机实际枚举为准，输出目录须不存在；PC需安装ffmpeg并加入PATH。明确 `--run` 后才上传并运行电机；先备份/读回校验并保存提交号和源码散列，等待15秒，不改设备 main.py。输出串口日志、CSV 和四路曲线录屏。单路和四路普通示例默认使用 100 ms 原始反馈，整定项目使用各路配置的测速窗口；普通示例的OBS行还记录累计计数/方向、电压、模式与故障。`loop_us`是正式update的墙钟耗时，I2C/PID未分别计时时CSV为-1、摘要为null，不作为有效耗时。普通示例的 control_dt_ms 取本阶段相邻两次有效更新的开始时间差，首帧的周期和上次打印耗时均记为 -1，统计时排除负值，没有有效样本时对应统计为 null。阶段起点取首条新目标遥测，有一个遥测周期的定位误差。运行错误或关图会通知设备停止并限时等待采集线程，结束状态写入本次输出目录；退出时另尝试全关并回读。串口断线或回读失败时不能把线程退出当成物理停机确认。
 
 性能、调参和总线优化均为独立台架实验，不替换七模块默认 API/参数。记录会保存到用户指定目录，组件仓库不收录 CSV、日志、统计 JSON、录屏及过程报告。历史台架结果和 PID 调整方法见[整定指南](docs/PID_TUNING.md)。
 
