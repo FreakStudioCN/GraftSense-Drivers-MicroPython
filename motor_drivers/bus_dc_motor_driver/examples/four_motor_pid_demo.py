@@ -131,15 +131,15 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                     raise
                 update_us = time.ticks_diff(time.ticks_us(), begin)
                 if updated:
-                    fields = motor.get_telemetry()
-                    supply = motor.get_voltage()
                     faults = motor.get_faults()
-                    modes = motor.get_modes()
-                    if not 6 < supply < 9 or any(abs(motor.get_motor_rpm(i)) > 600 for i in range(1, 5)):
-                        raise RuntimeError("Supply or encoder speed outside example range")
                     if faults:
                         print("FAULT", stage, time.ticks_diff(tick, start), faults)
                         raise RuntimeError("Latched feedback fault; inspect before explicit recovery")
+                    fields = motor.get_telemetry()
+                    supply = motor.get_voltage()
+                    modes = motor.get_modes()
+                    if not 6 < supply < 9 or any(abs(motor.get_motor_rpm(i)) > 600 for i in range(1, 5)):
+                        raise RuntimeError("Supply or encoder speed outside example range")
                     now = time.ticks_ms()
                     elapsed = time.ticks_diff(now, start)
                     row = [stage, PERIOD_MS, elapsed]
