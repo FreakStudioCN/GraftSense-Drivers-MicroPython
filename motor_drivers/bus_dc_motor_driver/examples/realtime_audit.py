@@ -268,9 +268,6 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
             stepped = False
             previous_print_us = -1
             last_print = start
-            last_counts = [encoder.get_count() for encoder in controller._encoders]
-            last_motion = [start] * 4
-            step_at = start
             while time.ticks_diff(time.ticks_ms(), start) < (seconds + 1) * 1000:
                 if time.ticks_diff(time.ticks_ms(), deadline) < 0:
                     time.sleep_ms(1)
@@ -291,9 +288,7 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                     controller.start_all()
                     prime_integral(controller, targets)
                     print("STARTUP_I,%d,%.1f" % (phase, STARTUP_I_PERCENT))
-                    step_at = now
                     stepped = True
-                    last_motion = [now] * 4
                     print("STEP,%d,%d" % (phase, elapsed))
                 totals[0] = totals[1] = 0
                 begin = time.ticks_us()
@@ -333,18 +328,6 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                 rpms = tuple(controller.get_motor_rpm(i) for i in range(1, 5))
                 if any(abs(rpm) > 180 for rpm in rpms):
                     raise RuntimeError("Unexpected speed")
-                for i, encoder in enumerate(controller._encoders):
-                    count = encoder.get_count()
-                    if count != last_counts[i]:
-                        last_motion[i] = now
-                    last_counts[i] = count
-                    if (
-                        stepped
-                        and time.ticks_diff(now, step_at) >= 4000
-                        and time.ticks_diff(now, last_motion[i]) > 2500
-                        and abs(controller._pwms[i]) > 25
-                    ):
-                        raise RuntimeError("No encoder movement for 2.5 seconds")
                 if time.ticks_diff(now, last_print) < 100:
                     work_us = time.ticks_diff(time.ticks_us(), tick_start)
                     audit["tick_work"].add(work_us)

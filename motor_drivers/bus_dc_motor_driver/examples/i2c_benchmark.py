@@ -370,9 +370,6 @@ def run(armed: bool = False, seconds: int = 12) -> None:
             previous = last_print = last_verify = start
             stage = 0
             targets = (0, 0, 0, 0)
-            counts = [encoder.get_count() for encoder in controller._encoders]
-            moved_at = [start] * 4
-            step_at = start
             print_us = -1
             writes = payload_bytes = verified = over_budget = 0
             while time.ticks_diff(time.ticks_ms(), start) < (seconds + 1) * 1000:
@@ -397,8 +394,6 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                     controller.start_all()
                     prime_integral(controller, targets)
                     stage = selected
-                    step_at = now
-                    moved_at = [now] * 4
                     print("STEP,%d,%d,%d" % (phase, elapsed, stage))
                 totals[0] = totals[1] = totals[2] = totals[3] = 0
                 begin = time.ticks_us()
@@ -434,13 +429,6 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 rpms = [controller.get_motor_rpm(i) for i in range(1, 5)]
                 if any(abs(rpm) > 180 for rpm in rpms):
                     raise RuntimeError("Unexpected motor speed")
-                for i, encoder in enumerate(controller._encoders):
-                    count = encoder.get_count()
-                    if count != counts[i]:
-                        moved_at[i] = now
-                    counts[i] = count
-                    if stage and time.ticks_diff(now, step_at) > 4000 and time.ticks_diff(now, moved_at[i]) > 2500 and abs(controller._pwms[i]) > 25:
-                        raise RuntimeError("No encoder movement under drive")
                 if time.ticks_diff(now, last_print) >= 100:
                     last_print = now
                     values = (

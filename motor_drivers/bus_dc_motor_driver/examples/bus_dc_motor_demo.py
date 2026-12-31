@@ -170,7 +170,7 @@ def run() -> None:
         motor.set_motor_speed(1, 1900, 0)
         motor.set_target_rpm(2, 30)
         motor.start_motor(2)
-        sample("mixed_open_pid", 3)
+        sample("mixed_open_pid", 8)
         assert read_pairs(pca)[:2] == [(0, 1900), (0, 4096)]
         motor.stop_all()
         sample("pause", 2)
