@@ -413,7 +413,8 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 faults = controller.get_faults()
                 if faults:
                     raise RuntimeError("Latched feedback fault; inspect before restarting")
-                hist["i2c"].add(totals[0])
+                control_i2c_us = totals[0]  # 与控制耗时使用同一范围，排除后续校验回读。
+                hist["i2c"].add(control_i2c_us)
                 hist["core"].add(core_us)
                 hist["period"].add(dt * 1000)
                 writes += totals[2]
@@ -432,7 +433,7 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 if time.ticks_diff(now, last_print) >= 100:
                     last_print = now
                     values = (
-                        [phase, 20, elapsed] + list(targets) + rpms + list(controller._pwms) + [supply, core_us, totals[0], totals[1], print_us, dt]
+                        [phase, 20, elapsed] + list(targets) + rpms + list(controller._pwms) + [supply, core_us, control_i2c_us, totals[1], print_us, dt]
                     )
                     begin = time.ticks_us()
                     print("D,%d,%d,%d,%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%d,%d,%d,%d,%d" % tuple(values))
