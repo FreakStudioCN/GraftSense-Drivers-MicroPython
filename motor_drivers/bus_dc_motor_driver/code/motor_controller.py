@@ -473,8 +473,8 @@ class MotorController:
                 if selected is None or index in selected:
                     # 测速每轮都采样，PID 只在选中时计算，首次从该路使能起算。
                     pid_dt = time.ticks_diff(now, self._pid_time[index]) / 1000
-                    # 同毫秒使能时沿用本轮实测采样间隔，保证首帧也计算输出。
-                    pwm = pid.update(self._rpms[index], pid_dt if pid_dt > 0 else dt)
+                    # 同毫秒使能时按计时器最小步长 1 ms 计算，避免把停机时间计入积分。
+                    pwm = pid.update(self._rpms[index], pid_dt if pid_dt > 0 else 0.001)
                     self._pid_time[index] = now
                     self._pwms[index] = pwm
                     if self._check_feedback(index, counts[index], now, pwm):
