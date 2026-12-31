@@ -275,11 +275,11 @@ def main() -> None:
                 code += "for n in ('single_motor_pid_demo','four_motor_pid_demo','switch_benchmark','direction_switch','i2c_strategies','i2c_benchmark','board_setup','performance_profile','tuning_profile','realtime_audit','realtime_audit_light','timing_audit','pca9685','motor','encoder','pid','motor_controller','voltage_monitor','bus_dc_motor'):\n if n in sys.modules: del sys.modules[n]\n if n in globals(): del globals()[n]\n"
                 code += "import gc; gc.collect()\n"
                 code += f"import {args.profile}\n{args.profile}.run(True,{args.seconds})\n"
+                # 先登记串口，发送阻塞时主线程也能请求中断。
+                active_transport["running"] = transport
                 if cancelled.is_set():
                     raise KeyboardInterrupt("Plot closed before command dispatch")
                 transport.exec_raw_no_follow(code)
-                active_transport["running"] = transport
-                # 发送期间关窗时，登记串口后立即转入中断和全停清理。
                 if cancelled.is_set():
                     raise KeyboardInterrupt("Plot closed during command dispatch")
                 _, error = transport.follow(timeout=10, data_consumer=consume)

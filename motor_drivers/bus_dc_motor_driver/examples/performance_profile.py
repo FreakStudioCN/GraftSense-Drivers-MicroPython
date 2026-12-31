@@ -146,7 +146,9 @@ def run(armed: bool = False, seconds: int = 10) -> None:
             cache[index] = key
             return result
 
-        print("META,PID=0.15/0.6/0,raw_encoder_PPR=260")
+        print("META,motor_shaft_ppr=%s,gear_ratio=%s,counts_per_output_rev=%s" % (PPR, GEAR_RATIO, PPR * GEAR_RATIO))
+        for motor_id, gains in enumerate(PID_PARAMS, 1):
+            print("META,motor=%d,kp=%s,ki=%s,kd=%s" % ((motor_id,) + tuple(gains)))
         for phase, (period, cached) in enumerate(((100, False), (30, False), (20, False), (20, True), (20, True)), 1):
             controller.stop_all()
             controller.set_target_rpms((0, 0, 0, 0))
