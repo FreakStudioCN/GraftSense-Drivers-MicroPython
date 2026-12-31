@@ -275,8 +275,14 @@ def main() -> None:
                 code += "for n in ('single_motor_pid_demo','four_motor_pid_demo','switch_benchmark','direction_switch','i2c_strategies','i2c_benchmark','board_setup','performance_profile','tuning_profile','realtime_audit','realtime_audit_light','timing_audit','pca9685','motor','encoder','pid','motor_controller','voltage_monitor','bus_dc_motor'):\n if n in sys.modules: del sys.modules[n]\n if n in globals(): del globals()[n]\n"
                 code += "import gc; gc.collect()\n"
                 code += f"import {args.profile}\n{args.profile}.run(True,{args.seconds})\n"
+                if cancelled.is_set():
+                    raise KeyboardInterrupt("Plot closed before command dispatch")
+                transport.exec_raw_no_follow(code)
                 active_transport["running"] = transport
-                _, error = transport.exec_raw(code, timeout=10, data_consumer=consume)
+                # 发送期间关窗时，登记串口后立即转入中断和全停清理。
+                if cancelled.is_set():
+                    raise KeyboardInterrupt("Plot closed during command dispatch")
+                _, error = transport.follow(timeout=10, data_consumer=consume)
                 if error:
                     raise RuntimeError(error.decode(errors="replace"))
             except BaseException as exc:
@@ -312,6 +318,7 @@ def main() -> None:
 
     plt.rcParams.update({"font.size": 11})
     fig, axes = plt.subplots(2, 2, figsize=(14, 9), dpi=100)
+    fig.canvas.mpl_connect("close_event", lambda event: cancelled.set())
     fig.canvas.manager.set_window_title("Motor PID - live measured response")
     fig.subplots_adjust(top=0.87, bottom=0.16, hspace=0.35, wspace=0.23)
     info = fig.text(0.05, 0.04, "Uploading and verifying current device modules...", fontsize=11)

@@ -146,7 +146,7 @@ def run(armed: bool = False, seconds: int = 10) -> None:
             cache[index] = key
             return result
 
-        print("META,USB_serial_requested_baud=921600,PID=0.15/0.6/0,raw_encoder_PPR=260")
+        print("META,PID=0.15/0.6/0,raw_encoder_PPR=260")
         for phase, (period, cached) in enumerate(((100, False), (30, False), (20, False), (20, True), (20, True)), 1):
             controller.stop_all()
             controller.set_target_rpms((0, 0, 0, 0))
