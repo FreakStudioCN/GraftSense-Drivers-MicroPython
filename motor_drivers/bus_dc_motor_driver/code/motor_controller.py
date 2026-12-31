@@ -650,10 +650,14 @@ class MotorController:
             self._reset_guard(index)
             self._guard_count[index] = count
             return False
-        if self._guard_start[index] is None or sign != self._guard_sign[index]:
+        if sign != self._guard_sign[index]:
             self._guard_start[index] = now
             self._guard_since[index] = None
             self._guard_sign[index] = sign
+        # 同方向运行时，宽限结束就丢弃旧时间戳，避免半周期后重新进入宽限。
+        start = self._guard_start[index]
+        if start is not None and not 0 <= time.ticks_diff(now, start) < config["startup_grace_ms"]:
+            self._guard_start[index] = None
         driven = abs(pwm) > config["pwm_threshold"]
         if count != self._guard_count[index]:
             self._guard_count[index] = count
@@ -663,10 +667,7 @@ class MotorController:
             return False
         if self._guard_since[index] is None:
             self._guard_since[index] = now
-        if (
-            time.ticks_diff(now, self._guard_start[index]) < config["startup_grace_ms"]
-            or time.ticks_diff(now, self._guard_since[index]) < config["timeout_ms"]
-        ):
+        if self._guard_start[index] is not None or 0 <= time.ticks_diff(now, self._guard_since[index]) < config["timeout_ms"]:
             return False
         # 先锁存故障，再尝试关断；关断失败也不能重新启动。
         self._faults[index] = dict(
