@@ -6,7 +6,8 @@
 # @Description : PC端四路实时曲线、指标统计与安全退出录屏工具
 # @License : MIT
 
-"""Standalone PC recorder. Install matplotlib numpy pillow pyserial mpremote.
+"""Standalone PC recorder for Python 3.10+. Install matplotlib numpy pillow pyserial mpremote.
+Requires FFmpeg with libx264 on PATH.
 Uploads the library and selected single-file experiment; explicit --run moves motors."""
 
 __version__ = "1.1.0"
