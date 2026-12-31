@@ -122,7 +122,13 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
             while time.ticks_diff(time.ticks_ms(), start) < seconds * 1000:
                 tick = time.ticks_ms()
                 begin = time.ticks_us()
-                updated = motor.update()
+                try:
+                    updated = motor.update()
+                except Exception:
+                    faults = motor.get_faults()
+                    if faults:
+                        print("FAULT", stage, time.ticks_diff(tick, start), faults)
+                    raise
                 update_us = time.ticks_diff(time.ticks_us(), begin)
                 if updated:
                     fields = motor.get_telemetry()

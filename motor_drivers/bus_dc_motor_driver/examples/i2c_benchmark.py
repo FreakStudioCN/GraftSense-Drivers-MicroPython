@@ -474,6 +474,10 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 bus = I2C(0, scl=Pin(9), sda=Pin(10), freq=400000)
                 if mode2 is not None:
                     bus.writeto_mem(0x4F, 1, bytes((mode2,)))
+            except Exception as exc:
+                if error is None:
+                    error = exc
+            try:
                 if hasattr(bus, "deinit"):
                     bus.deinit()
             except Exception as exc:

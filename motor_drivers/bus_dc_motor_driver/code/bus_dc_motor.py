@@ -154,8 +154,8 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             if self._controller is not None:
                 try:
                     self._controller.deinit()
@@ -208,8 +208,8 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass  # 保留触发停机的首个异常。
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def stop_motor(self, motor_id: int) -> None:
@@ -285,8 +285,8 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass  # 保留触发停机的首个异常。
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def stop_all(self) -> None:
@@ -470,8 +470,8 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass  # 保留触发停机的首个异常。
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def get_motor_rpm(self, motor_id: int) -> float:
@@ -656,8 +656,8 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def configure_feedback_protection(self, **settings: object) -> None:
