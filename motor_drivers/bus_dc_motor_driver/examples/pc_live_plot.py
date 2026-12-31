@@ -179,8 +179,9 @@ def main() -> None:
     parser.add_argument("--run", action="store_true", help="deploy and move motors; required")
     args = parser.parse_args()
     public_example = args.profile in ("single_motor_pid_demo", "four_motor_pid_demo")
-    if not 5 <= args.seconds <= 20:
-        parser.error("Duration must be 5..20 seconds")
+    minimum = 8 if args.profile in ("i2c_benchmark", "switch_benchmark") else 5
+    if not minimum <= args.seconds <= 20:
+        parser.error(f"Duration must be {minimum}..20 seconds")
     if not args.run:
         parser.error("Use --run only after preparing the connected motor bench")
     args.out.mkdir(parents=True, exist_ok=False)
@@ -356,7 +357,7 @@ def main() -> None:
         ],
         stdin=subprocess.PIPE,
     )
-    worker_thread = threading.Thread(target=worker, daemon=False)
+    worker_thread = threading.Thread(target=worker, daemon=True)
     with capture_cleanup(cancelled, worker_thread, recorder, lambda: plt.close(fig), interrupt, errors, args.out / "shutdown.json"):
         worker_thread.start()
         plt.show(block=False)
@@ -373,9 +374,8 @@ def main() -> None:
                     writer.writerow(row)
                 csvfile.flush()
                 if not plt.fignum_exists(fig.number):
-                    cancelled.set()
-                    done.wait(2)
-                    continue
+                    # 立即进入 capture_cleanup，由它通知停机并限时等待工作线程。
+                    raise KeyboardInterrupt("Plot closed")
                 if rows:
                     phase = rows[-1][0]
                     selected = [r for r in rows if r[0] == phase]
