@@ -101,8 +101,6 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
             control_period_ms=PERIOD_MS,
             feedback_protection=FEEDBACK_PROTECTION,
         )
-        for motor_id in range(1, 5):
-            motor.set_pid(motor_id, 0.15, 0.6, 0)
         print("PUBLIC_EXAMPLE_BEGIN,four_motor_pid_demo")
         print("PROTECTION", motor.get_feedback_protection())
         previous_print = 0
@@ -116,7 +114,9 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                 if target:
                     motor.start_motor(motor_id)
             print("STAGE", stage, targets, seconds, "stop/start" if restart else "online")
-            print("CONFIG,%d,0.15,0.6,0,100" % stage)
+            print("CONFIG,%d,%s,%s,%s,%d" % ((stage,) + tuple(PID_PARAMS[0]) + (PERIOD_MS,)))
+            for motor_id, gains in enumerate(PID_PARAMS, 1):
+                print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((stage, motor_id) + tuple(gains) + (PERIOD_MS,)))
             start = time.ticks_ms()
             last = start
             while time.ticks_diff(time.ticks_ms(), start) < seconds * 1000:

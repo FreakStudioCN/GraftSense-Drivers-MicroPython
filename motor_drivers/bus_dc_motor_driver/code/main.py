@@ -101,8 +101,6 @@ def run() -> None:
             if not 6 < motor.get_voltage() < 9:
                 raise RuntimeError("Check supply; this example expects 7.4 V motor system")
             motor.set_target_rpms(TARGET_RPMS)
-            for i in range(1, 5):
-                motor.set_pid(i, 0.15, 0.6, 0)
             motor.start_all()
             start = time.ticks_ms()
             print("elapsed_ms,id,target_rpm,actual_rpm,pwm,count,direction,voltage")
@@ -111,7 +109,7 @@ def run() -> None:
                     faults = motor.get_faults()
                     if faults:
                         print("Latched motor fault:", faults)
-                        break
+                        raise RuntimeError("Inspect feedback before restarting")
                     voltage = motor.get_voltage()
                     if not 6 < voltage < 9:
                         raise RuntimeError("Supply outside example range")
@@ -158,7 +156,7 @@ def run() -> None:
                 pca.deinit()
                 if hasattr(i2c, "deinit"):
                     i2c.deinit()
-        print("All configured motors stopped; resources released")
+        print("Motor cleanup completed")
 
 
 if __name__ == "__main__":

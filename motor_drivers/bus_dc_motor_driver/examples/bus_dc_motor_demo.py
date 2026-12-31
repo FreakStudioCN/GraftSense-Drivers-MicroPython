@@ -158,7 +158,7 @@ def run() -> None:
 
         # 参数和目标在统一入口设置，但显式 start 才开始 PID。
         for target in (30, -30):
-            motor.set_pid(1, 0.15, 0.6, 0)
+            motor.set_pid(1, *PID_PARAMS[0])
             motor.set_target_rpm(1, target)
             assert read_pairs(pca)[:2] == [(0, 4096)] * 2
             motor.start_motor(1)

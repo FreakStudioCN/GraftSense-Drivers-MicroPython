@@ -79,7 +79,7 @@ class BusDCMotor:
             gear_ratio: 电机轴到输出轴减速比 / Motor-to-output reduction ratio.
             control_period_ms: 两次闭环更新最小间隔 ms / Minimum loop interval in ms.
             output_limit: 输出下限、上限，PWM 百分比 / Output bounds in PWM percent.
-            integral_limit: 积分状态下限、上限；尚未乘 Ki / Integral-state bounds before Ki.
+            integral_limit: 积分状态上下限（RPM·s），尚未乘 Ki / Integral bounds in RPM·s before Ki.
             startup_brake: True 保留原库八通道全高刹车 / Legacy eight-channel brake if True.
             pwm_frequency: 整片共用 PWM 频率，24..1526 Hz / Shared chip PWM frequency in Hz.
             feedback_protection: 编码器模式默认保护，dict配置或False禁用 / Default encoder protection, configuration dict, or False.
@@ -201,7 +201,10 @@ class BusDCMotor:
             self._modes[i] = "open"
             self._pwms[i] = speed * 100 / 4095 * (1 if direction == 0 else -1)
         except BaseException:
-            self.stop_all()
+            try:
+                self.stop_all()
+            except Exception:
+                pass  # 保留触发停机的首个异常。
             raise
 
     def stop_motor(self, motor_id: int) -> None:
@@ -275,7 +278,10 @@ class BusDCMotor:
             self.pca9685.duty(2 * i + 1, 4095)
             self._modes[i] = "brake"
         except BaseException:
-            self.stop_all()
+            try:
+                self.stop_all()
+            except Exception:
+                pass  # 保留触发停机的首个异常。
             raise
 
     def stop_all(self) -> None:
@@ -457,7 +463,10 @@ class BusDCMotor:
             for motor_id in range(1, self.motor_count + 1):
                 self.start_motor(motor_id)
         except BaseException:
-            self.stop_all()
+            try:
+                self.stop_all()
+            except Exception:
+                pass  # 保留触发停机的首个异常。
             raise
 
     def get_motor_rpm(self, motor_id: int) -> float:

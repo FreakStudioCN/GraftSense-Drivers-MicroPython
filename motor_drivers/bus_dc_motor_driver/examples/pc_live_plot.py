@@ -407,7 +407,7 @@ def main() -> None:
                             else ("Measured (80ms window)" if phase == 5 else "Measured (raw)")
                         )
                         if public_example:
-                            actual.set_label("Measured (raw 100ms)")
+                            actual.set_label(f"Measured (raw, {a[-1, 1]:.0f} ms period)")
                         axes.flat[i].get_legend().get_texts()[1].set_text(actual.get_label())
                         m = response_metrics(last_reference_segment(selected, i), i)
                         if m:
@@ -415,7 +415,7 @@ def main() -> None:
                             labels[i].set_text(
                                 f"Observed overshoot: {m['overshoot_pct']:.1f}%\nSettling: {steady}\n"
                                 + (
-                                    f"P/I/D/window: {motor_configs[int(phase)][i + 1]}"
+                                    ("P/I/D/period (ms): " if public_example else "P/I/D/window (ms): ") + str(motor_configs[int(phase)][i + 1])
                                     if motor_configs
                                     else "Live estimate; final result uses full record"
                                 )
@@ -434,7 +434,7 @@ def main() -> None:
                     if public_example:
                         info.set_text(
                             f"Public BusDCMotor.update wall time {costs[0]:.3f} ms | previous print {costs[3]:.3f} ms | requested baud {args.baud}\n"
-                            "Raw 100ms feedback; I2C/PID not separately profiled (-1 in CSV means unmeasured).\n"
+                            f"Raw feedback at {a[-1, 1]:.0f} ms nominal period; I2C/PID not separately profiled (-1 in CSV means unmeasured).\n"
                             "Online target reversal preserves motion between stages; zero/explicit-stop stages are separate cases."
                         )
                 fig.canvas.draw()
