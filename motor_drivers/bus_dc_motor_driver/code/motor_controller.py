@@ -476,8 +476,11 @@ class MotorController:
                             break
                         continue
                     motor.set_speed(pwm)
-                else:
-                    self._reset_guard(index)
+                elif counts[index] != self._guard_count[index]:
+                    # 未选中时保留原输出和宽限，只更新实际观测到的计数变化。
+                    self._guard_count[index] = counts[index]
+                    if self._guard_since[index] is not None:
+                        self._guard_since[index] = now
             self._last_counts = counts
             self._last_time = now
         except BaseException:
