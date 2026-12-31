@@ -386,7 +386,7 @@ PCA9685 通道共享频率。pwm_frequency 默认 1000，可指定 50；不能�
 | --- | --- |
 | code/main.py | 旧开环或四路 PID 完整使用入口 |
 | examples/bus_dc_motor_demo.py | 旧接口、开环/PID隔离及停止/刹车兼容性 |
-| examples/single_motor_pid_demo.py | 正式BusDCMotor单路30/60RPM在线改速、重复正反转、零目标及停止重启 |
+| examples/single_motor_pid_demo.py | 仅驱动 M1，30/60 RPM 在线改速、重复正反转、零目标及停止重启；run_profile 的 M2～M4 位置仅作占位，非零时提示并忽略 |
 | examples/four_motor_pid_demo.py | 正式BusDCMotor四路不同目标、混合方向、同时在线换向及停止重启 |
 | examples/tuning_profile.py | 分路 PI、测速窗口与起步补偿整定 |
 | examples/performance_profile.py | 100/30/20ms 控制周期和缓存/窗口比较 |

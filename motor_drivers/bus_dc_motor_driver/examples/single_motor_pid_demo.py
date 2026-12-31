@@ -78,7 +78,7 @@ def recover_after_check(motor: object, confirmed: bool = False) -> None:
 
 
 def run_profile(stages: tuple, armed: bool = False) -> None:
-    """有限时长普通调用；D供PC实时绘图，OBS保留计数/方向/模式/故障。"""
+    """仅运行 M1，四路输入的其余位置只作占位；D供PC实时绘图，OBS保留计数/方向/模式/故障。"""
     if not armed:
         print("Motion disabled. Check wiring and set ARM_MOTORS=True.")
         return
@@ -115,10 +115,11 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                 print("EXPLICIT_STOP_BEFORE_START", stage, motor.get_modes())
             motor.set_target_rpm(1, targets[0])
             # 已使能路的重复start不会停止输出或重新开启宽限。
-            for motor_id, target in enumerate(targets, 1):
-                if target:
-                    motor.start_motor(motor_id)
-            print("STAGE", stage, targets, seconds, "stop/start" if restart else "online")
+            if targets[0]:
+                motor.start_motor(1)
+            if any(targets[1:]):
+                print("Single-motor example ignores M2-M4 targets")
+            print("STAGE", stage, (targets[0], 0, 0, 0), seconds, "stop/start" if restart else "online")
             print("CONFIG,%d,%s,%s,%s,%d" % ((stage,) + tuple(PID_PARAMS[0]) + (PERIOD_MS,)))
             for motor_id, gains in enumerate(PID_PARAMS, 1):
                 print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((stage, motor_id) + tuple(gains) + (PERIOD_MS,)))
