@@ -118,7 +118,7 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
             for motor_id, gains in enumerate(PID_PARAMS, 1):
                 print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((stage, motor_id) + tuple(gains) + (PERIOD_MS,)))
             start = time.ticks_ms()
-            last = start
+            last = None  # 本阶段首帧没有相邻控制周期。
             while time.ticks_diff(time.ticks_ms(), start) < seconds * 1000:
                 tick = time.ticks_ms()
                 begin = time.ticks_us()
@@ -146,8 +146,8 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                     row += [fields[i * 8] for i in range(4)]
                     row += [fields[i * 8 + 1] for i in range(4)]
                     row += [fields[i * 8 + 2] for i in range(4)]
-                    row += [supply, update_us, -1, -1, previous_print, time.ticks_diff(now, last)]
-                    last = now
+                    row += [supply, update_us, -1, -1, previous_print, -1 if last is None else time.ticks_diff(tick, last)]
+                    last = tick
                     begin = time.ticks_us()
                     print("D," + ",".join(str(value) for value in row))
                     for i in range(4):

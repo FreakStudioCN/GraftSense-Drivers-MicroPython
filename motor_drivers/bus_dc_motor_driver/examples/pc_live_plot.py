@@ -463,8 +463,10 @@ def main() -> None:
                 )
                 for name, col in zip(COLUMNS[16:20], range(16, 20))
             }
-            dt = a[:, 20]
-            summary[phase]["actual_period_ms"] = dict(mean=float(np.mean(dt)), p95=float(np.percentile(dt, 95)), max=float(np.max(dt)))
+            dt = a[1:, 20] if public_example else a[:, 20]
+            summary[phase]["actual_period_ms"] = (
+                dict(mean=float(np.mean(dt)), p95=float(np.percentile(dt, 95)), max=float(np.max(dt))) if dt.size else None
+            )
             if phase in device_stats:
                 st = device_stats[phase]
                 summary[phase]["all_control_cycles"] = dict(
