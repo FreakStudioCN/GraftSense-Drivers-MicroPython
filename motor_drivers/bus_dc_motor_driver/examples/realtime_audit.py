@@ -213,6 +213,8 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
             key = (value, invert)
             if cache.get(index) == key:
                 return 4095 - value if invert else value
+            # 写入中断时硬件状态未知，不能让旧缓存跳过后续关断。
+            cache.pop(index, None)
             result = original_duty(index, value, invert)
             cache[index] = key
             return result
