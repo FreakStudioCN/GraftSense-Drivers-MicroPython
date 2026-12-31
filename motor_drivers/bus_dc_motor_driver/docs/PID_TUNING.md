@@ -109,7 +109,7 @@ P 大致合适后，逐步增加 I，观察目标附近的平均误差是否减�
 
 ## 6. 用现有脚本重跑
 
-在仓库根目录的 PC 终端执行：
+PC 使用 Python 3.10 或更高版本。绘图工具同时录制视频，先安装带 libx264 编码器的 FFmpeg，并将 ffmpeg 可执行文件所在目录加入 PATH。下方 pip 命令只安装 Python 依赖。在仓库根目录的 PC 终端执行：
 
 ```powershell
 pip install matplotlib numpy pillow pyserial mpremote
