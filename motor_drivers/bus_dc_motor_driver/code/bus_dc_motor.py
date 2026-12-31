@@ -73,7 +73,7 @@ class BusDCMotor:
             pca9685: 调用方提供的 PCA9685 实例 / Caller-owned PCA9685.
             motor_count: 电机数量 1..4 / Number of motors, 1..4.
             encoder_pins: 按 ID 排列的 GPIO A/B 对；None 禁用反馈 / Pin pairs, or None.
-            pid_params: 按 ID 排列的 (Kp, Ki, Kd) / Gain triples in motor-ID order.
+            pid_params: 按 ID 排列的非负 (Kp, Ki, Kd) / Nonnegative gain triples in motor-ID order.
             voltage_monitor: 电压监测实例或 None；本类不拥有 ADC / Borrowed monitor or None.
             ppr: A 相上升沿计数时电机轴每圈脉冲数 / A-rising counts per motor revolution.
             gear_ratio: 电机轴到输出轴减速比 / Motor-to-output reduction ratio.
@@ -111,6 +111,11 @@ class BusDCMotor:
             raise ValueError("One A/B pin pair per motor is required")
         if pid_params is not None and (encoder_pins is None or len(pid_params) != motor_count):
             raise ValueError("PID parameters require matching encoder configuration")
+        if pid_params is not None:
+            pid_params = tuple(tuple(gains) for gains in pid_params)
+            for kp, ki, kd in pid_params:
+                if any(_finite(value, "PID gain") < 0 for value in (kp, ki, kd)):
+                    raise ValueError("PID gains must be nonnegative")
         if feedback_protection is not None and type(feedback_protection) is not bool and not isinstance(feedback_protection, dict):
             raise ValueError("feedback_protection must be a dict, bool or None")
         self.pca9685 = pca9685

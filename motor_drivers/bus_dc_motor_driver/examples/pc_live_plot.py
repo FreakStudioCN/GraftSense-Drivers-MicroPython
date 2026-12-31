@@ -287,7 +287,7 @@ def main() -> None:
                         transport.serial.write(b"\x03\x03")
                         transport.enter_raw_repl(soft_reset=False)
                         transport.exec(
-                            "from machine import I2C,Pin\ni=I2C(0,scl=Pin(9),sda=Pin(10),freq=400000)\ntry:\n i.writeto_mem(0x4f,0,b'\\x20')\n for c in range(8): i.writeto_mem(0x4f,6+4*c,b'\\x00\\x00\\x00\\x10')\n print('OUTPUTS_OFF_READBACK',i.readfrom_mem(0x4f,6,32)==b'\\x00\\x00\\x00\\x10'*8)\nfinally:\n i.deinit()",
+                            "from machine import I2C,Pin\ni=I2C(0,scl=Pin(9),sda=Pin(10),freq=400000)\ntry:\n i.writeto_mem(0x4f,0,b'\\x20')\n for c in range(8): i.writeto_mem(0x4f,6+4*c,b'\\x00\\x00\\x00\\x10')\n off=i.readfrom_mem(0x4f,6,32)==b'\\x00\\x00\\x00\\x10'*8\n print('OUTPUTS_OFF_READBACK',off)\n if not off: raise RuntimeError('Motor output readback mismatch')\nfinally:\n if hasattr(i,'deinit'): i.deinit()",
                             data_consumer=lambda b: log.write(b),
                         )
                     except BaseException as exc:

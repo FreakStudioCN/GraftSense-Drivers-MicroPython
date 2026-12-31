@@ -206,9 +206,12 @@ def run() -> None:
                 except Exception as exc:
                     if error is None:
                         error = exc
-        if error is not None and not failed:
-            raise error
-        print("All configured motors stopped; owned resources released")
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("Motor cleanup completed")
 
 
 if __name__ == "__main__":
