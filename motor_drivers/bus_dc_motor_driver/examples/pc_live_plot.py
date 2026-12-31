@@ -430,6 +430,9 @@ def main() -> None:
                         else:
                             labels[i].set_text("Zero target: overshoot and settling not applicable")
                     costs = np.mean(a[-min(50, len(a)) :, 16:20], axis=0) / 1000
+                    prints = a[-50:, 19]
+                    prints = prints[prints >= 0]
+                    print_time = f"{np.mean(prints) / 1000:.3f} ms" if prints.size else "N/A"
                     feedback_note = (
                         "Phase 5 uses an explicit 80ms speed window; phases 1-4 use raw feedback. Timing includes profiling overhead."
                         if args.profile == "performance_profile"
@@ -437,13 +440,10 @@ def main() -> None:
                     )
                     info.set_text(
                         f"USB serial requested: {args.baud} | I2C: see case title | Gains: see panel configuration\n"
-                        f"4-loop update {costs[0]:.3f} ms | I2C {costs[1]:.3f} ms | PID {costs[2]:.3f} ms | previous serial print {costs[3]:.3f} ms\n"
+                        f"4-loop update {costs[0]:.3f} ms | I2C {costs[1]:.3f} ms | PID {costs[2]:.3f} ms | previous serial print {print_time}\n"
                         + feedback_note
                     )
                     if public_example:
-                        prints = a[-50:, 19]
-                        prints = prints[prints >= 0]
-                        print_time = f"{np.mean(prints) / 1000:.3f} ms" if prints.size else "N/A"
                         info.set_text(
                             f"Public BusDCMotor.update wall time {costs[0]:.3f} ms | previous print {print_time} | requested baud {args.baud}\n"
                             f"Raw feedback at {a[-1, 1]:.0f} ms nominal period; I2C/PID not separately profiled (-1 in CSV means unmeasured).\n"

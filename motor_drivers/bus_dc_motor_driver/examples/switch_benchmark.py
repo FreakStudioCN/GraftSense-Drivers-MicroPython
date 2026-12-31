@@ -473,7 +473,8 @@ def run(armed: bool = False, seconds: int = 12) -> None:
             counts = [encoder.get_count() for encoder in controller._encoders]
             moved_at = [start] * 4
             step_at = start
-            print_us = writes = payload_bytes = verified = over_budget = 0
+            print_us = -1
+            writes = payload_bytes = verified = over_budget = 0
             while True:
                 if time.ticks_diff(time.ticks_ms(), deadline) < 0:
                     time.sleep_ms(1)

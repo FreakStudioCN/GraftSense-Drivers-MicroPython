@@ -218,7 +218,7 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
             previous_tick = start
             stats = [0] * 13
             stepped = False
-            previous_print_us = 0
+            previous_print_us = -1
             last_print = start
             last_counts = [encoder.get_count() for encoder in controller._encoders]
             last_motion = [start] * 4

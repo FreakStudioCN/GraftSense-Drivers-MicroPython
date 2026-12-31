@@ -266,7 +266,7 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
             last_gc = start
             heap_min = gc.mem_free()
             stepped = False
-            previous_print_us = 0
+            previous_print_us = -1
             last_print = start
             last_counts = [encoder.get_count() for encoder in controller._encoders]
             last_motion = [start] * 4
