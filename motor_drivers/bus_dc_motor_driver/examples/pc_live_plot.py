@@ -222,7 +222,7 @@ def main() -> None:
                         if text.startswith("STARTUP_I,"):
                             fields = text.split(",")
                             startup_i[int(fields[1])] = float(fields[2])
-                        if text.startswith("MOTOR_CONFIG,"):
+                        if text.startswith("MOTOR_CONFIG,") and text.count(",") == 6:
                             config = list(map(float, text.split(",")[1:]))
                             motor_configs.setdefault(int(config[0]), {})[int(config[1])] = config[2:]
                         if text.startswith("CONFIG,"):
@@ -385,29 +385,26 @@ def main() -> None:
                         if phase == 5
                         else ("cached repeated PWM writes" if phase == 4 else "original PWM writes")
                     )
-                    title.set_text(
-                        f"Phase {int(phase)}/5 | {a[-1, 1]:.0f} ms control | {mode}"
-                        if not configs
-                        else (
-                            f"Per-motor PI tuning: phase {int(phase)} | see gains in each panel"
-                            if motor_configs
-                            else f"PI tuning: phase {int(phase)} | Kp,Ki,Kd,window = {configs.get(int(phase))}"
-                        )
-                    )
-                    if bus_configs:
-                        title.set_text(f"I2C case {int(phase)} | {bus_configs[int(phase)]} | fixed per-motor PI")
                     if public_example:
                         title.set_text(f"BusDCMotor public example: {args.profile} | stage {int(phase)}")
+                    elif args.profile == "performance_profile":
+                        title.set_text(f"Phase {int(phase)}/5 | {a[-1, 1]:.0f} ms control | {mode}")
+                    elif args.profile in ("i2c_benchmark", "switch_benchmark"):
+                        title.set_text(f"I2C case {int(phase)} | {bus_configs.get(int(phase), 'Bus configuration unavailable')}")
+                    else:
+                        title.set_text(f"Per-motor PI tuning: phase {int(phase)} | see gains in each panel")
                     for i, (target, actual) in enumerate(lines):
                         target.set_data(a[:, 2] / 1000, a[:, 3 + i])
                         actual.set_data(a[:, 2] / 1000, a[:, 7 + i])
-                        actual.set_label(
-                            f"Measured ({motor_configs.get(int(phase), {}).get(i + 1, configs[int(phase)])[3]:.0f}ms window)"
-                            if configs
-                            else ("Measured (80ms window)" if phase == 5 else "Measured (raw)")
-                        )
+                        gains = motor_configs.get(int(phase), {}).get(i + 1)
                         if public_example:
                             actual.set_label(f"Measured (raw, {a[-1, 1]:.0f} ms period)")
+                        elif args.profile == "performance_profile":
+                            actual.set_label("Measured (80ms window)" if phase == 5 else "Measured (raw)")
+                        elif gains:
+                            actual.set_label(f"Measured ({gains[3]:.0f}ms window)")
+                        else:
+                            actual.set_label("Measured (window unavailable)")
                         axes.flat[i].get_legend().get_texts()[1].set_text(actual.get_label())
                         m = response_metrics(last_reference_segment(selected, i), i)
                         if m:
@@ -415,9 +412,9 @@ def main() -> None:
                             labels[i].set_text(
                                 f"Observed overshoot: {m['overshoot_pct']:.1f}%\nSettling: {steady}\n"
                                 + (
-                                    ("P/I/D/period (ms): " if public_example else "P/I/D/window (ms): ") + str(motor_configs[int(phase)][i + 1])
-                                    if motor_configs
-                                    else "Live estimate; final result uses full record"
+                                    ("P/I/D/period (ms): " if public_example else "P/I/D/window (ms): ") + str(gains)
+                                    if gains
+                                    else "Motor configuration unavailable"
                                 )
                             )
                         else:
@@ -425,7 +422,7 @@ def main() -> None:
                     costs = np.mean(a[-min(50, len(a)) :, 16:20], axis=0) / 1000
                     feedback_note = (
                         "Phase 5 uses an explicit 80ms speed window; phases 1-4 use raw feedback. Timing includes profiling overhead."
-                        if not configs
+                        if args.profile == "performance_profile"
                         else "Tuning uses the explicitly labelled speed window in every phase."
                     )
                     info.set_text(
