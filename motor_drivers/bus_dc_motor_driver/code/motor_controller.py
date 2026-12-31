@@ -153,6 +153,7 @@ class MotorController:
             raise
         self._last_counts = [encoder.get_count() for encoder in self._encoders]
         self._last_time = time.ticks_ms()
+        self._pid_time = [self._last_time] * count
 
     def set_target_rpm(self, motor_id: int, rpm: float) -> None:
         """设置带符号目标 RPM；不自动启动电机。
@@ -263,6 +264,7 @@ class MotorController:
         if not self._pids[index].enabled:
             self._reset_guard(index)
             self._guard_start[index] = time.ticks_ms()
+            self._pid_time[index] = self._guard_start[index]
             self._guard_count[index] = self._encoders[index].get_count()
             target = self._pids[index].target
             self._guard_sign[index] = (target > 0) - (target < 0)
@@ -469,15 +471,22 @@ class MotorController:
                 if self._all_faulted or self._faults[index] is not None:
                     continue
                 if selected is None or index in selected:
-                    pwm = pid.update(self._rpms[index], dt)
+                    # 测速每轮都采样，PID 只在选中时计算，首次从该路使能起算。
+                    pid_dt = time.ticks_diff(now, self._pid_time[index]) / 1000
+                    # 同毫秒使能时按计时器最小步长 1 ms 计算，避免把停机时间计入积分。
+                    pwm = pid.update(self._rpms[index], pid_dt if pid_dt > 0 else 0.001)
+                    self._pid_time[index] = now
                     self._pwms[index] = pwm
                     if self._check_feedback(index, counts[index], now, pwm):
                         if self._all_faulted:
                             break
                         continue
                     motor.set_speed(pwm)
-                else:
-                    self._reset_guard(index)
+                elif counts[index] != self._guard_count[index]:
+                    # 未选中时保留原输出和宽限，只更新实际观测到的计数变化。
+                    self._guard_count[index] = counts[index]
+                    if self._guard_since[index] is not None:
+                        self._guard_since[index] = now
             self._last_counts = counts
             self._last_time = now
         except BaseException:
@@ -650,10 +659,14 @@ class MotorController:
             self._reset_guard(index)
             self._guard_count[index] = count
             return False
-        if self._guard_start[index] is None or sign != self._guard_sign[index]:
+        if sign != self._guard_sign[index]:
             self._guard_start[index] = now
             self._guard_since[index] = None
             self._guard_sign[index] = sign
+        # 同方向运行时，宽限结束就丢弃旧时间戳，避免半周期后重新进入宽限。
+        start = self._guard_start[index]
+        if start is not None and not 0 <= time.ticks_diff(now, start) < config["startup_grace_ms"]:
+            self._guard_start[index] = None
         driven = abs(pwm) > config["pwm_threshold"]
         if count != self._guard_count[index]:
             self._guard_count[index] = count
@@ -663,10 +676,7 @@ class MotorController:
             return False
         if self._guard_since[index] is None:
             self._guard_since[index] = now
-        if (
-            time.ticks_diff(now, self._guard_start[index]) < config["startup_grace_ms"]
-            or time.ticks_diff(now, self._guard_since[index]) < config["timeout_ms"]
-        ):
+        if self._guard_start[index] is not None or 0 <= time.ticks_diff(now, self._guard_since[index]) < config["timeout_ms"]:
             return False
         # 先锁存故障，再尝试关断；关断失败也不能重新启动。
         self._faults[index] = dict(

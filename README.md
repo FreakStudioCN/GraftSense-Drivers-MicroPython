@@ -22,6 +22,8 @@
 
 本仓库是 GraftSense 系列硬件模块的 MicroPython 驱动程序集合，涵盖输入、输出、传感器、通信、存储等多类硬件，所有驱动均附带 package.json 配置，支持通过 MicroPython 包管理工具（mip）、mpremote 命令行工具或 upypi 包源 直接下载安装。驱动程序遵循统一设计规范，包含详细文档和示例代码，适配树莓派 Pico 等主流 MicroPython 开发板，便于开发者快速集成硬件功能。
 
+四路电机板请从 [BusDCMotor v1.1.0 接线与运行](motor_drivers/bus_dc_motor_driver/README.md) 开始，示例使用 ESP32-C3 SuperMini。
+
 🔗 核心资源链接:
 * upypi 包源地址:https://upypi.net/
 * 项目 Wiki 文档:https://freakstudio.cn/

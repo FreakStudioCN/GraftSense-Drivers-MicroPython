@@ -6,7 +6,8 @@
 # @Description : PC端四路实时曲线、指标统计与安全退出录屏工具
 # @License : MIT
 
-"""Standalone PC recorder. Install matplotlib numpy pillow pyserial mpremote.
+"""Standalone PC recorder for Python 3.10+. Install matplotlib numpy pillow pyserial mpremote.
+Requires FFmpeg with libx264 on PATH.
 Uploads the library and selected single-file experiment; explicit --run moves motors."""
 
 __version__ = "1.1.0"
@@ -179,8 +180,9 @@ def main() -> None:
     parser.add_argument("--run", action="store_true", help="deploy and move motors; required")
     args = parser.parse_args()
     public_example = args.profile in ("single_motor_pid_demo", "four_motor_pid_demo")
-    if not 5 <= args.seconds <= 20:
-        parser.error("Duration must be 5..20 seconds")
+    minimum = 10 if args.profile in ("i2c_benchmark", "switch_benchmark") else 5
+    if not minimum <= args.seconds <= 20:
+        parser.error(f"Duration must be {minimum}..20 seconds")
     if not args.run:
         parser.error("Use --run only after preparing the connected motor bench")
     args.out.mkdir(parents=True, exist_ok=False)
@@ -192,6 +194,7 @@ def main() -> None:
     device_stats = {}
     configs = {}
     motor_configs = {}
+    encoder_config = {}
     startup_i = {}
     bus_configs = {}
     active_transport = {}
@@ -216,13 +219,15 @@ def main() -> None:
                         if len(values) == len(COLUMNS):
                             events.put(values)
                     elif text:
+                        if text.startswith("META,motor_shaft_ppr="):
+                            encoder_config.update(dict(field.split("=", 1) for field in text.split(",")[1:] if "=" in field))
                         if text.startswith("BUS_CONFIG,"):
                             fields = text.split(",")
                             bus_configs[int(fields[1])] = dict(frequency=int(fields[2]), mode=fields[3])
                         if text.startswith("STARTUP_I,"):
                             fields = text.split(",")
                             startup_i[int(fields[1])] = float(fields[2])
-                        if text.startswith("MOTOR_CONFIG,"):
+                        if text.startswith("MOTOR_CONFIG,") and text.count(",") == 6:
                             config = list(map(float, text.split(",")[1:]))
                             motor_configs.setdefault(int(config[0]), {})[int(config[1])] = config[2:]
                         if text.startswith("CONFIG,"):
@@ -274,8 +279,14 @@ def main() -> None:
                 code += "for n in ('single_motor_pid_demo','four_motor_pid_demo','switch_benchmark','direction_switch','i2c_strategies','i2c_benchmark','board_setup','performance_profile','tuning_profile','realtime_audit','realtime_audit_light','timing_audit','pca9685','motor','encoder','pid','motor_controller','voltage_monitor','bus_dc_motor'):\n if n in sys.modules: del sys.modules[n]\n if n in globals(): del globals()[n]\n"
                 code += "import gc; gc.collect()\n"
                 code += f"import {args.profile}\n{args.profile}.run(True,{args.seconds})\n"
+                # 先登记串口，发送阻塞时主线程也能请求中断。
                 active_transport["running"] = transport
-                _, error = transport.exec_raw(code, timeout=10, data_consumer=consume)
+                if cancelled.is_set():
+                    raise KeyboardInterrupt("Plot closed before command dispatch")
+                transport.exec_raw_no_follow(code)
+                if cancelled.is_set():
+                    raise KeyboardInterrupt("Plot closed during command dispatch")
+                _, error = transport.follow(timeout=10, data_consumer=consume)
                 if error:
                     raise RuntimeError(error.decode(errors="replace"))
             except BaseException as exc:
@@ -287,7 +298,7 @@ def main() -> None:
                         transport.serial.write(b"\x03\x03")
                         transport.enter_raw_repl(soft_reset=False)
                         transport.exec(
-                            "from machine import I2C,Pin\ni=I2C(0,scl=Pin(9),sda=Pin(10),freq=400000)\ntry:\n i.writeto_mem(0x4f,0,b'\\x20')\n for c in range(8): i.writeto_mem(0x4f,6+4*c,b'\\x00\\x00\\x00\\x10')\n print('OUTPUTS_OFF_READBACK',i.readfrom_mem(0x4f,6,32)==b'\\x00\\x00\\x00\\x10'*8)\nfinally:\n i.deinit()",
+                            "from machine import I2C,Pin\ni=I2C(0,scl=Pin(9),sda=Pin(10),freq=400000)\ntry:\n i.writeto_mem(0x4f,0,b'\\x20')\n for c in range(8): i.writeto_mem(0x4f,6+4*c,b'\\x00\\x00\\x00\\x10')\n off=i.readfrom_mem(0x4f,6,32)==b'\\x00\\x00\\x00\\x10'*8\n print('OUTPUTS_OFF_READBACK',off)\n if not off: raise RuntimeError('Motor output readback mismatch')\nfinally:\n if hasattr(i,'deinit'): i.deinit()",
                             data_consumer=lambda b: log.write(b),
                         )
                     except BaseException as exc:
@@ -311,6 +322,7 @@ def main() -> None:
 
     plt.rcParams.update({"font.size": 11})
     fig, axes = plt.subplots(2, 2, figsize=(14, 9), dpi=100)
+    fig.canvas.mpl_connect("close_event", lambda event: cancelled.set())
     fig.canvas.manager.set_window_title("Motor PID - live measured response")
     fig.subplots_adjust(top=0.87, bottom=0.16, hspace=0.35, wspace=0.23)
     info = fig.text(0.05, 0.04, "Uploading and verifying current device modules...", fontsize=11)
@@ -356,7 +368,7 @@ def main() -> None:
         ],
         stdin=subprocess.PIPE,
     )
-    worker_thread = threading.Thread(target=worker, daemon=False)
+    worker_thread = threading.Thread(target=worker, daemon=True)
     with capture_cleanup(cancelled, worker_thread, recorder, lambda: plt.close(fig), interrupt, errors, args.out / "shutdown.json"):
         worker_thread.start()
         plt.show(block=False)
@@ -373,9 +385,8 @@ def main() -> None:
                     writer.writerow(row)
                 csvfile.flush()
                 if not plt.fignum_exists(fig.number):
-                    cancelled.set()
-                    done.wait(2)
-                    continue
+                    # 立即进入 capture_cleanup，由它通知停机并限时等待工作线程。
+                    raise KeyboardInterrupt("Plot closed")
                 if rows:
                     phase = rows[-1][0]
                     selected = [r for r in rows if r[0] == phase]
@@ -385,29 +396,26 @@ def main() -> None:
                         if phase == 5
                         else ("cached repeated PWM writes" if phase == 4 else "original PWM writes")
                     )
-                    title.set_text(
-                        f"Phase {int(phase)}/5 | {a[-1, 1]:.0f} ms control | {mode}"
-                        if not configs
-                        else (
-                            f"Per-motor PI tuning: phase {int(phase)} | see gains in each panel"
-                            if motor_configs
-                            else f"PI tuning: phase {int(phase)} | Kp,Ki,Kd,window = {configs.get(int(phase))}"
-                        )
-                    )
-                    if bus_configs:
-                        title.set_text(f"I2C case {int(phase)} | {bus_configs[int(phase)]} | fixed per-motor PI")
                     if public_example:
-                        title.set_text(f"BusDCMotor public example: {args.profile} | stage {int(phase)} | online reversal")
+                        title.set_text(f"BusDCMotor public example: {args.profile} | stage {int(phase)}")
+                    elif args.profile == "performance_profile":
+                        title.set_text(f"Phase {int(phase)}/5 | {a[-1, 1]:.0f} ms control | {mode}")
+                    elif args.profile in ("i2c_benchmark", "switch_benchmark"):
+                        title.set_text(f"I2C case {int(phase)} | {bus_configs.get(int(phase), 'Bus configuration unavailable')}")
+                    else:
+                        title.set_text(f"Per-motor PI tuning: phase {int(phase)} | see gains in each panel")
                     for i, (target, actual) in enumerate(lines):
                         target.set_data(a[:, 2] / 1000, a[:, 3 + i])
                         actual.set_data(a[:, 2] / 1000, a[:, 7 + i])
-                        actual.set_label(
-                            f"Measured ({motor_configs.get(int(phase), {}).get(i + 1, configs[int(phase)])[3]:.0f}ms window)"
-                            if configs
-                            else ("Measured (80ms window)" if phase == 5 else "Measured (raw)")
-                        )
+                        gains = motor_configs.get(int(phase), {}).get(i + 1)
                         if public_example:
-                            actual.set_label("Measured (raw 100ms)")
+                            actual.set_label(f"Measured (raw, {a[-1, 1]:.0f} ms period)")
+                        elif args.profile == "performance_profile":
+                            actual.set_label("Measured (80ms window)" if phase == 5 else "Measured (raw)")
+                        elif gains:
+                            actual.set_label(f"Measured ({gains[3]:.0f}ms window)")
+                        else:
+                            actual.set_label("Measured (window unavailable)")
                         axes.flat[i].get_legend().get_texts()[1].set_text(actual.get_label())
                         m = response_metrics(last_reference_segment(selected, i), i)
                         if m:
@@ -415,26 +423,31 @@ def main() -> None:
                             labels[i].set_text(
                                 f"Observed overshoot: {m['overshoot_pct']:.1f}%\nSettling: {steady}\n"
                                 + (
-                                    f"P/I/D/window: {motor_configs[int(phase)][i + 1]}"
-                                    if motor_configs
-                                    else "Live estimate; final result uses full record"
+                                    ("P/I/D/period (ms): " if public_example else "P/I/D/window (ms): ") + str(gains)
+                                    if gains
+                                    else "Motor configuration unavailable"
                                 )
                             )
+                        else:
+                            labels[i].set_text("Zero target: overshoot and settling not applicable")
                     costs = np.mean(a[-min(50, len(a)) :, 16:20], axis=0) / 1000
+                    prints = a[-50:, 19]
+                    prints = prints[prints >= 0]
+                    print_time = f"{np.mean(prints) / 1000:.3f} ms" if prints.size else "N/A"
                     feedback_note = (
                         "Phase 5 uses an explicit 80ms speed window; phases 1-4 use raw feedback. Timing includes profiling overhead."
-                        if not configs
+                        if args.profile == "performance_profile"
                         else "Tuning uses the explicitly labelled speed window in every phase."
                     )
                     info.set_text(
                         f"USB serial requested: {args.baud} | I2C: see case title | Gains: see panel configuration\n"
-                        f"4-loop update {costs[0]:.3f} ms | I2C {costs[1]:.3f} ms | PID {costs[2]:.3f} ms | previous serial print {costs[3]:.3f} ms\n"
+                        f"4-loop update {costs[0]:.3f} ms | I2C {costs[1]:.3f} ms | PID {costs[2]:.3f} ms | previous serial print {print_time}\n"
                         + feedback_note
                     )
                     if public_example:
                         info.set_text(
-                            f"Public BusDCMotor.update wall time {costs[0]:.3f} ms | previous print {costs[3]:.3f} ms | requested baud {args.baud}\n"
-                            "Raw 100ms feedback; I2C/PID not separately profiled (-1 in CSV means unmeasured).\n"
+                            f"Public BusDCMotor.update wall time {costs[0]:.3f} ms | previous print {print_time} | requested baud {args.baud}\n"
+                            f"Raw feedback at {a[-1, 1]:.0f} ms nominal period; I2C/PID not separately profiled (-1 in CSV means unmeasured).\n"
                             "Online target reversal preserves motion between stages; zero/explicit-stop stages are separate cases."
                         )
                 fig.canvas.draw()
@@ -453,16 +466,18 @@ def main() -> None:
             summary[phase] = dict(
                 period_ms=a[-1, 1], samples=len(a), motors=[response_metrics(last_reference_segment(selected, i), i) for i in range(4)]
             )
-            summary[phase]["timing_ms"] = {
-                name: (
-                    dict(mean=float(np.mean(a[:, col]) / 1000), p95=float(np.percentile(a[:, col], 95) / 1000), max=float(np.max(a[:, col]) / 1000))
-                    if np.all(a[:, col] >= 0)
+            summary[phase]["timing_ms"] = {}
+            for col, name in enumerate(COLUMNS[16:20], 16):
+                values = a[a[:, col] >= 0, col] / 1000
+                summary[phase]["timing_ms"][name.removesuffix("_us") + "_ms"] = (
+                    dict(mean=float(np.mean(values)), p95=float(np.percentile(values, 95)), max=float(np.max(values)))
+                    if values.size
                     else None
                 )
-                for name, col in zip(COLUMNS[16:20], range(16, 20))
-            }
-            dt = a[:, 20]
-            summary[phase]["actual_period_ms"] = dict(mean=float(np.mean(dt)), p95=float(np.percentile(dt, 95)), max=float(np.max(dt)))
+            dt = a[a[:, 20] >= 0, 20]
+            summary[phase]["actual_period_ms"] = (
+                dict(mean=float(np.mean(dt)), p95=float(np.percentile(dt, 95)), max=float(np.max(dt))) if dt.size else None
+            )
             if phase in device_stats:
                 st = device_stats[phase]
                 summary[phase]["all_control_cycles"] = dict(
@@ -487,6 +502,7 @@ def main() -> None:
                     bus_configs=bus_configs,
                     response_metrics_scope="latest_constant_reference_segment",
                     motor_configs=motor_configs,
+                    encoder_config=encoder_config,
                     startup_i_percent=startup_i,
                     errors=errors,
                     video_frames=count,

@@ -72,7 +72,7 @@ def recover_after_check(motor: object, confirmed: bool = False) -> None:
 
 
 def run_profile(stages: tuple, armed: bool = False) -> None:
-    """有限时长普通调用；D供PC实时绘图，OBS保留计数/方向/模式/故障。"""
+    """有限时长普通调用；D供PC实时绘图，OBS记录正常采样，FAULT报告锁存故障。"""
     if not armed:
         print("Motion disabled. Check wiring and set ARM_MOTORS=True.")
         return
@@ -101,11 +101,8 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
             control_period_ms=PERIOD_MS,
             feedback_protection=FEEDBACK_PROTECTION,
         )
-        for motor_id in range(1, 5):
-            motor.set_pid(motor_id, 0.15, 0.6, 0)
         print("PUBLIC_EXAMPLE_BEGIN,four_motor_pid_demo")
         print("PROTECTION", motor.get_feedback_protection())
-        previous_print = 0
         for stage, (targets, seconds, restart) in enumerate(stages, 1):
             if restart:
                 motor.stop_all()
@@ -116,32 +113,41 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                 if target:
                     motor.start_motor(motor_id)
             print("STAGE", stage, targets, seconds, "stop/start" if restart else "online")
-            print("CONFIG,%d,0.15,0.6,0,100" % stage)
+            print("CONFIG,%d,%s,%s,%s,%d" % ((stage,) + tuple(PID_PARAMS[0]) + (PERIOD_MS,)))
+            for motor_id, gains in enumerate(PID_PARAMS, 1):
+                print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((stage, motor_id) + tuple(gains) + (PERIOD_MS,)))
             start = time.ticks_ms()
-            last = start
+            previous_print = -1
+            last = None  # 本阶段首帧没有相邻控制周期。
             while time.ticks_diff(time.ticks_ms(), start) < seconds * 1000:
                 tick = time.ticks_ms()
                 begin = time.ticks_us()
-                updated = motor.update()
+                try:
+                    updated = motor.update()
+                except Exception:
+                    faults = motor.get_faults()
+                    if faults:
+                        print("FAULT", stage, time.ticks_diff(tick, start), faults)
+                    raise
                 update_us = time.ticks_diff(time.ticks_us(), begin)
                 if updated:
-                    fields = motor.get_telemetry()
-                    supply = motor.get_voltage()
                     faults = motor.get_faults()
-                    modes = motor.get_modes()
-                    if not 6 < supply < 9 or any(abs(motor.get_motor_rpm(i)) > 600 for i in range(1, 5)):
-                        raise RuntimeError("Supply or encoder speed outside example range")
                     if faults:
                         print("FAULT", stage, time.ticks_diff(tick, start), faults)
                         raise RuntimeError("Latched feedback fault; inspect before explicit recovery")
+                    fields = motor.get_telemetry()
+                    supply = motor.get_voltage()
+                    modes = motor.get_modes()
+                    if not 6 < supply < 9 or any(abs(motor.get_motor_rpm(i)) > 600 for i in range(1, 5)):
+                        raise RuntimeError("Supply or encoder speed outside example range")
                     now = time.ticks_ms()
                     elapsed = time.ticks_diff(now, start)
                     row = [stage, PERIOD_MS, elapsed]
                     row += [fields[i * 8] for i in range(4)]
                     row += [fields[i * 8 + 1] for i in range(4)]
                     row += [fields[i * 8 + 2] for i in range(4)]
-                    row += [supply, update_us, -1, -1, previous_print, time.ticks_diff(now, last)]
-                    last = now
+                    row += [supply, update_us, -1, -1, previous_print, -1 if last is None else time.ticks_diff(tick, last)]
+                    last = tick
                     begin = time.ticks_us()
                     print("D," + ",".join(str(value) for value in row))
                     for i in range(4):
@@ -176,9 +182,12 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                     resource.deinit()
                 except Exception as exc:
                     error = error or exc
-        if error is not None and not failed:
-            raise error
-        print("PUBLIC_EXAMPLE_CLEANUP,four_motor_pid_demo")
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("PUBLIC_EXAMPLE_CLEANUP,four_motor_pid_demo")
 
 
 def run(armed: bool = False, seconds: int = 6) -> None:

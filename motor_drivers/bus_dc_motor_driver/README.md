@@ -2,7 +2,13 @@
 
 兼容原 `BusDCMotor` 开环接口，新增可选编码器计数、方向、RPM、四路独立 PID 和电机电源电压查询。硬件基于 PCA9685 与 SS6285L，每路电机使用两个 PWM 通道。
 
-版本：**1.1.0**。本次板测依据为 ESP32-C3 SuperMini、MicroPython v1.29.0（2026-08-24），其他平台需自行验证；原开环使用方式不强制初始化编码器或 ADC。
+版本：**1.1.0**。历史板测环境为 ESP32-C3 SuperMini、MicroPython v1.29.0（2026-08-24），其他平台需自行验证；原开环使用方式不强制初始化编码器或 ADC。
+
+## 首次运行
+
+1. 按[接线表](#三esp32-c3-接线与参数)接好电机板。断开电机电源，在设备 `/lib/` 放入 [code](code/) 中除 main.py 外的七个文件。用编辑器打开 [main.py](code/main.py)，先直接运行，避免覆盖设备原有启动程序。
+2. 保留 `ARM_MOTORS=False` 时应看到 `motors disabled`，此时不会扫描总线。接通电机电源，让轴能自由转动。先用 `MODE="legacy"` 和 `ARM_MOTORS=True` 试 M1。该模式固定正转 2 秒、停 2 秒、反转 2 秒、刹车 1 秒，不读取 ADC。
+3. 核对四路编码器与 GPIO4 分压后再用 `MODE="pid"`。默认运行 10 秒，CSV 中 `actual_rpm` 的符号应随目标变化。结束后将 `ARM_MOTORS` 改回 False，避免带使能的 main.py 随重启运行。出现异常见[排错](#常见故障)。
 
 ## 目录
 
@@ -57,7 +63,7 @@ bus_dc_motor_driver/
 └── LICENSE
 ```
 
-安装本目录的 package.json，或将 code/ 下七个运行库文件上传到设备 /lib/。main.py 是独立示例，不纳入库安装清单。
+安装本目录的 [package.json](package.json)，或将 code/ 下七个运行库文件上传到设备 /lib/。main.py 是独立示例，不纳入库安装清单。
 
 | 文件 | 功能 |
 | --- | --- |
@@ -147,6 +153,7 @@ def run() -> None:
     i2c, pca = _prepare_hardware()
     motor = None
     voltage_monitor = None
+    failed = True
     try:
         if MODE == "legacy":
             # 旧位置参数仍可用；新示例选择默认低电平停止，避免默认全高刹车。
@@ -183,8 +190,6 @@ def run() -> None:
             if not 6 < motor.get_voltage() < 9:
                 raise RuntimeError("Check supply; this example expects 7.4 V motor system")
             motor.set_target_rpms(TARGET_RPMS)
-            for i in range(1, 5):
-                motor.set_pid(i, 0.15, 0.6, 0)
             motor.start_all()
             start = time.ticks_ms()
             print("elapsed_ms,id,target_rpm,actual_rpm,pwm,count,direction,voltage")
@@ -192,8 +197,7 @@ def run() -> None:
                 if motor.update():
                     faults = motor.get_faults()
                     if faults:
-                        print("Latched motor fault:", faults)
-                        break
+                        raise RuntimeError("Inspect feedback before restarting")
                     voltage = motor.get_voltage()
                     if not 6 < voltage < 9:
                         raise RuntimeError("Supply outside example range")
@@ -213,6 +217,7 @@ def run() -> None:
                             )
                         )
                 time.sleep_ms(5)
+        failed = False
     except KeyboardInterrupt:
         print("Interrupted")
         raise
@@ -223,24 +228,25 @@ def run() -> None:
         print("Motor example failed:", exc)
         raise
     finally:
-        try:
-            if motor is not None:
+        # motor.deinit() 先停机再释放编码器，其余资源由示例持有。
+        error = None
+        for resource in (motor, voltage_monitor, pca, i2c):
+            if resource is not None and hasattr(resource, "deinit"):
                 try:
-                    motor.stop_all()
-                    if MODE == "pid":
-                        motor.set_target_rpms((0, 0, 0, 0))
-                finally:
-                    motor.deinit()
-        finally:
-            # 本示例拥有 ADC；驱动兼容入口不释放调用方注入的监测器。
-            try:
-                if voltage_monitor is not None:
-                    voltage_monitor.deinit()
-            finally:
-                pca.deinit()
-                if hasattr(i2c, "deinit"):
-                    i2c.deinit()
-        print("All configured motors stopped; resources released")
+                    resource.deinit()
+                except Exception as exc:
+                    error = error or exc
+        # update 可能在故障停机写入时抛错；清理不清除锁存记录。
+        if failed and motor is not None:
+            faults = motor.get_faults()
+            if faults:
+                print("Latched motor fault:", faults)
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("Motor cleanup completed")
 
 
 if __name__ == "__main__":
@@ -261,7 +267,7 @@ motor.stop_all()
 
 上例会实际运行电机，先核对接线和负载。motor_id 为 1～motor_count，motor_count 为 1～4。
 
-为兼容原库，构造默认将整片频率设为 1000 Hz，并将 CH0～CH7 全部置高刹车，即使 motor_count 小于四也如此。新应用推荐 `BusDCMotor(pca9685, 4, startup_brake=False)`，让所配置电机默认置低停转。原调速的调试 print 不再保留，非法类型校验更严格，换向先关闭非工作输入；最终输出与原接口语义一致。
+为兼容原库，构造默认将整片频率设为 1000 Hz，并将 CH0～CH7 全部置高刹车，即使 motor_count 小于四也如此。新应用推荐 `BusDCMotor(pca9685, 4, startup_brake=False)`，让所配置电机默认置低停转。正常调速不打印调试信息；异常后全停也失败时会输出英文错误并继续抛出原异常，非法类型校验更严格，换向先关闭非工作输入；最终输出与原接口语义一致。
 
 旧 speed 范围保留 **1900～4095**，不是 RPM 或百分比。它是旧 API 的约束，不是“低于此值就没有足够逻辑高电平”的硬件结论；PWM 占空比与高电平幅值不同。新增 PID 可以输出更低占空比。
 
@@ -284,6 +290,10 @@ motor.stop_all()
 RPM = 本周期有符号计数增量 / (PPR × gear_ratio) × 60 / 实测周期秒数
 ```
 
+A 相上升沿触发回调，回调读取 B 相时，低电平记 +1，高电平记 −1。方向初值为 0，停转后保留最后一次方向。正 PWM 驱动 A、关闭 B，对应旧方向 0；负 PWM 驱动 B、关闭 A，对应旧方向 1。实际顺逆时针取决于接线和观察端。
+
+C3 运行库不做脉冲去抖或毛刺过滤，软中断延迟可能影响判向。默认每隔至少 100 ms 按实际间隔计算一次 RPM。整定示例的分路测速窗口平滑的是速度，不能消除错误脉冲。ADC 的 16 次平均只用于电压。
+
 需要按实际电机标定 PPR、减速比与符号，不能把其他计数方式的四倍频分辨率直接填入。
 
 ## 四、完整闭环调用
@@ -295,7 +305,7 @@ RPM = 本周期有符号计数增量 / (PPR × gear_ratio) × 60 / 实测周期�
 
 以 main.py 为完整调用示例。examples/ 中每个板测文件均独立运行，只需额外安装 code/ 中的运行库；不需要上传其他测试脚本，默认禁止运动。
 
-PID 0.15/0.6/0 是现有电机低速短时测试的候选参数，不是所有电机/负载通用参数。构造默认输出范围为 ±100%，实机示例主动限制为 ±50%。积分限幅限制积分状态，实际积分输出还要乘 Ki。
+PID 0.15/0.6/0 是现有电机低速短时测试的候选参数，不是所有电机/负载通用参数。构造默认输出范围为 ±100%，实机示例主动限制为 ±50%。BusDCMotor 构造和在线设置均要求增益为非负有限数，方向由目标转速符号指定。误差为目标减反馈（RPM），时间步长为秒。Kp、Ki、Kd 的单位分别为 %/RPM、%/(RPM·s)、%·s/RPM，% 表示 PWM 占空比。BusDCMotor 的积分状态默认限制在 ±50 RPM·s，实际积分输出还要乘 Ki。零目标仍执行 PID，需立即停输出时调用 stop_motor 或 stop_all。
 
 ## 五、统一接口与调度
 
@@ -317,7 +327,7 @@ PID 0.15/0.6/0 是现有电机低速短时测试的候选参数，不是所有�
 | update() | 协作式调度，默认内部限为至少 100 ms 一次；应用仍须持续调用 |
 | configure_feedback_protection(**settings) | 配置启动/换向宽限、无计数超时、输出阈值、停机策略与使能 |
 | get_feedback_protection() | 返回保护配置副本 |
-| get_faults() | 返回锁存故障快照；纯开环无编码器时返回空元组 |
+| get_faults() | 返回锁存故障副本；纯开环无编码器时返回空元组 |
 | clear_faults(id=None) | 再次关断成功后显式清故障；仍须单独start，不自动恢复 |
 
 未提供 encoder_pins 时，旧开环功能可独立使用；调用闭环或反馈接口会明确报错。未注入 voltage_monitor 时 get_voltage 报错，不默认抢占未知主控的 ADC GPIO。
@@ -345,13 +355,20 @@ if faults:
     # 由应用决定何时重新启动：motor.start_all()
 ```
 
-检测仅针对本次被选中更新的PID输出：PID已使能、目标非零、实际计算的PWM绝对值严格大于阈值时，持续无计数达到超时，且启动/换向宽限已结束，才锁存 `no_feedback`。脉冲变化或输出降到阈值以下会重置连续无反馈计时；重复start或重复设置同方向目标不会重开宽限，反向/零到非零、正常停止后再启动会重新建立检测状态。宽限和超时并行计时，不是简单相加；时间比较用ticks_diff，配置必须小于该计时器半周期。若输出限幅不超过阈值，检测条件不会成立，应调整阈值。
+直接调用 MotorController.update 轮流选择电机时，未选中路保留原输出和保护计时，仍采集计数变化；再次选中时才判定超时。测速使用相邻两轮的实际间隔，PID 使用该路距上次计算的间隔，首次从使能起算；使能与首次计算在同一毫秒时按 1 ms 计算，不计入此前停机时间。不要长期跳过运行中的电机。检测仅针对本次被选中更新的PID输出：PID已使能、目标非零、实际计算的PWM绝对值严格大于阈值时，持续无计数达到超时，且启动/换向宽限已结束，才锁存 `no_feedback`。脉冲变化或输出降到阈值以下会重置连续无反馈计时；重复start或重复设置同方向目标不会重开宽限，反向/零到非零、正常停止后再启动会重新建立检测状态。宽限和超时并行计时，不是简单相加；时间比较用ticks_diff，配置必须小于该计时器半周期。若输出限幅或 PID 能达到的输出不超过阈值，检测条件不会成立。更改增益时，需一起核对积分限幅、目标和保护阈值。例如只把整定表的 M2 增益 (0.25, 0.25, 0) 填入 main.py，目标绝对值 40 RPM、从静止持续无反馈时，输出最大为 0.25 × 40 + 0.25 × 50 = 22.5%，无法触发默认 25% 检测。整定脚本另用 ±150 RPM·s 积分限幅和起步预置，不能只复制增益。
 
 故障原因叫“无反馈”，不直接断言堵转：断线、接线错误或机械问题都可能表现为无计数。默认 `stop_policy="all"` 会禁用全部PID、清积分/输出并尽力关闭全部配置通道，包括兼容入口中同时运行的开环电机；`"motor"` 只停故障路；若更新或停机过程出现异常，则升级为尽力全停并锁住故障范围。故障后持续update、改目标或恢复脉冲都不会自行恢复；故障范围内的start、开环驱动和刹车调用会拒绝，须先clear_faults再显式start。普通stop不会清故障。
 
 `get_faults()`返回副本，含motor_id、reason、latched、detected_ms、触发时目标/PWM/计数、stop_policy、stop_attempted、stop_writes_ok、stop_attempts、stop_error、last_stop_attempt_ms及exception_stop_all。`stop_writes_ok=True`仅表示停机写调用无异常，物理关断仍需寄存器回读或实物确认；写失败会保留首个异常和故障，继续尝试其余通道，并在后续update重试。clear_faults的再次关断失败时也保留故障。
 
 保护随update执行，不覆盖未配置编码器的电机、零目标、停止状态或开环自身的反馈缺失；all策略的故障停机仍会关闭其他模式。主循环不再调度、外设实现延后写入或I2C完全失联时，软件不能保证物理输出已关闭。当前保护以固件正常运行和周期调用为前提。
+
+### 常见故障
+
+- 找不到模块时，核对 `/lib/` 的七个文件名和版本，避免旧同名文件留在设备根目录。
+- 扫描没有 0x4F 时，检查板上地址、GPIO9/10、逻辑供电及共地。电压报错时，用万用表核对电源及 GPIO4 分压，PID 示例仅接受大于 6 V 且小于 9 V 的读数。
+- 正向驱动时计数持续减小，立即停止并核对该路电机极性和编码器 A/B。计数跳变时先检查信号和接地；方向相反或噪声计数仍会改变累计值，无反馈保护无法识别这两类错误。
+- 出现 `no_feedback` 时按故障中的 motor_id 检查编码器供电、A 相脉冲和机械卡滞。若 stop_writes_ok 为 False，先切断电机供电再检查 I2C，排除故障后按上节清除并单独启动。
 
 ## 六、PWM 频率与兼容变化
 
@@ -369,7 +386,7 @@ PCA9685 通道共享频率。pwm_frequency 默认 1000，可指定 50；不能�
 | --- | --- |
 | code/main.py | 旧开环或四路 PID 完整使用入口 |
 | examples/bus_dc_motor_demo.py | 旧接口、开环/PID隔离及停止/刹车兼容性 |
-| examples/single_motor_pid_demo.py | 正式BusDCMotor单路30/60RPM在线改速、重复正反转、零目标及停止重启 |
+| examples/single_motor_pid_demo.py | 仅驱动 M1，30/60 RPM 在线改速、重复正反转、零目标及停止重启；run_profile 每阶段的四个目标均须为 −60～60 RPM 的 int 或 float，超出范围会在初始化前报错；通过校验后 M2～M4 仅作占位，非零时提示并忽略 |
 | examples/four_motor_pid_demo.py | 正式BusDCMotor四路不同目标、混合方向、同时在线换向及停止重启 |
 | examples/tuning_profile.py | 分路 PI、测速窗口与起步补偿整定 |
 | examples/performance_profile.py | 100/30/20ms 控制周期和缓存/窗口比较 |
@@ -389,7 +406,7 @@ python -m unittest discover -s motor_drivers/bus_dc_motor_driver/tests -p 'test_
 
 普通调用示例只导入正式安装库，不重写PID、不替换底层方法、不读取控制器私有状态。沿用上表C3接线、MicroPython v1.29.0、7.4V额定电机和空载台架；PID仅粗调0.15/0.6/0、输出限幅±50%，保护参数见文件顶部。先把七模块放到`/lib/`，选择一个示例上传后运行；默认`ARM_MOTORS=False`，核对接线与供电后再显式开启。在线阶段直接改目标并持续update，阶段之间不stop；零目标、先停再启动另列阶段。正常结束和异常退出均清理电机、IRQ、ADC及自有I2C。
 
-故障恢复用示例中的`recover_after_check(motor, confirmed=True)`：应用先查询`get_faults()`、查明并排除原因，再显式确认。函数依次`clear_faults()`、确认仍停止、`start_all()`；不确认会拒绝，也不会自动重试运行。普通示例发现故障后报告并退出，故障注入属于独立测试，不能拿它替代正常示例。
+故障恢复用示例中的`recover_after_check(motor, confirmed=True)`：应用先查询`get_faults()`、查明并排除原因，再显式确认。函数依次`clear_faults()`、打印故障及模式、`start_all()`；不确认会拒绝，也不会自动重试运行。这里的恢复函数来自[单路示例](examples/single_motor_pid_demo.py)和[四路示例](examples/four_motor_pid_demo.py)，start_all 会使能所有配置路。普通示例发现故障后报告并退出，故障注入属于独立测试，不能拿它替代正常示例。
 
 PC 绘图工具也为单文件，上传时只上传所选项目及运行库：
 
@@ -400,9 +417,9 @@ python motor_drivers/bus_dc_motor_driver/examples/pc_live_plot.py --profile sing
 python motor_drivers/bus_dc_motor_driver/examples/pc_live_plot.py --profile four_motor_pid_demo --port COM8 --baud 921600 --run --seconds 6 --out four-reversal-01
 ```
 
-可选项目还包括 `performance_profile`、`tuning_profile`、`realtime_audit`、`i2c_benchmark`、`switch_benchmark`。端口以本机实际枚举为准，输出目录须不存在；PC需安装ffmpeg并加入PATH。明确 `--run` 后才上传并运行电机；先备份/读回校验并保存提交号和源码散列，等待15秒，不改设备 main.py。输出串口日志、100ms原始反馈CSV和四路曲线录屏；普通示例的OBS行还记录累计计数/方向、电压、模式与故障。`loop_us`是正式update的墙钟耗时，I2C/PID未分别计时时CSV为-1、摘要为null，不作为有效耗时。阶段起点取首条新目标遥测，有一个遥测周期的定位误差。运行错误或关图会通知设备停止并限时等待采集线程，结束状态写入本次输出目录；退出时另尝试全关并回读。串口断线或回读失败时不能把线程退出当成物理停机确认。
+可选项目还包括 `performance_profile`、`tuning_profile`、`realtime_audit`、`i2c_benchmark`、`switch_benchmark`。`--seconds` 对 i2c_benchmark 和 switch_benchmark 为 10～20 秒，正反向各占一半，给每个方向的 4 秒启动宽限留出判定时间。其他项目为 5～20 秒。端口以本机实际枚举为准，输出目录须不存在；PC需安装ffmpeg并加入PATH。明确 `--run` 后才上传并运行电机；先备份/读回校验并保存提交号和源码散列，等待15秒，不改设备 main.py。输出串口日志、CSV 和四路曲线录屏。单路和四路普通示例默认使用 100 ms 原始反馈，整定项目使用各路配置的测速窗口；普通示例正常采样时，`OBS` 行记录累计计数、方向、电压和模式，末列为 `none`。锁存故障由单独的 `FAULT` 行报告，两者均保存在 serial.log。CSV 的 `loop_us` 是 update 的实耗时间（微秒），summary.json 的 timing_ms 下各项换算为毫秒，字段后缀由 _us 改为 _ms，I2C/PID未分别计时时CSV为-1、摘要为null，不作为有效耗时。普通示例的 control_dt_ms 取本阶段相邻两次有效更新的开始时间差，首帧的周期和上次打印耗时均记为 -1，统计时排除负值，没有有效样本时对应统计为 null。阶段起点取首条新目标遥测，有一个遥测周期的定位误差。运行错误或关图会通知设备停止并限时等待采集线程，结束状态写入本次输出目录；退出时另尝试全关并回读。串口断线或回读失败时不能把线程退出当成物理停机确认。
 
-性能、调参和总线优化均为独立台架实验，不替换七模块默认 API/参数。记录会保存到用户指定目录，组件仓库不收录 CSV、日志、统计 JSON、录屏及过程报告。完整历史记录和复算工具见[云测试文档](https://f1829ryac0m.feishu.cn/docx/Kee4dEPucoFTGTxnyE4cKEEGnce)，PID 调整方法见[整定指南](docs/PID_TUNING.md)。
+性能、调参和总线优化均为独立台架实验，不替换七模块默认 API/参数。记录会保存到用户指定目录，组件仓库不收录 CSV、日志、统计 JSON、录屏及过程报告。历史台架结果和 PID 调整方法见[整定指南](docs/PID_TUNING.md)。
 
 已完成 ESP32-C3 单路及四路 PID 台架测试，编码器读取与电压校准经开发者确认。分路细调后的后段均值/波动基础验收20/20通过，仍有启动超调；批量写和换向关断优化已有短时实机比较，不能据此推及带载整车或长期实时性。
 
@@ -419,8 +436,8 @@ python motor_drivers/bus_dc_motor_driver/examples/pc_live_plot.py --profile four
 
 ## 联系方式
 
-GitHub 问题反馈：[当前 fork 的 Issues](https://github.com/yangcong-bit/GraftSense-Drivers-MicroPython/issues)。原库：[FreakStudioCN/GraftSense-Drivers-MicroPython](https://github.com/FreakStudioCN/GraftSense-Drivers-MicroPython)。来源文件未提供联系邮箱，暂未填写。
+GitHub 问题反馈：[组织仓库 Issues](https://github.com/FreakStudioCN/GraftSense-Drivers-MicroPython/issues)。原库：[FreakStudioCN/GraftSense-Drivers-MicroPython](https://github.com/FreakStudioCN/GraftSense-Drivers-MicroPython)。来源文件未提供联系邮箱，暂未填写。
 
 ## 许可与来源
 
-包根 [LICENSE](LICENSE) 保留原库 MIT 许可及 FreakStudio 版权声明。BusDCMotor 原库作者李清水的署名保留，PCA9685 保留其已有参考来源。新增模块来自现有四编码器电机项目，本次按兼容升级迁入本包；测试证据与过程见上面的云测试文档，不声明其他驱动包已回归。
+包根 [LICENSE](LICENSE) 保留原库 MIT 许可及 FreakStudio 版权声明。BusDCMotor 原库作者李清水的署名保留，PCA9685 保留其已有参考来源。新增模块来自现有四编码器电机项目，本次按兼容升级迁入本包；历史记录见[整定指南](docs/PID_TUNING.md)，不声明其他驱动包已回归。

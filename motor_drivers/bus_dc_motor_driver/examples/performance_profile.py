@@ -140,14 +140,18 @@ def run(armed: bool = False, seconds: int = 10) -> None:
             key = (value, invert)
             if cache.get(index) == key:
                 return 4095 - value if invert else value
+            # 写入中断时硬件状态未知，不能让旧缓存跳过后续关断。
+            cache.pop(index, None)
             result = original_duty(index, value, invert)
             cache[index] = key
             return result
 
-        print("META,USB_serial_requested_baud=921600,PID=0.15/0.6/0,raw_encoder_PPR=260")
+        print("META,motor_shaft_ppr=%s,gear_ratio=%s,counts_per_output_rev=%s" % (PPR, GEAR_RATIO, PPR * GEAR_RATIO))
         for phase, (period, cached) in enumerate(((100, False), (30, False), (20, False), (20, True), (20, True)), 1):
             controller.stop_all()
             controller.set_target_rpms((0, 0, 0, 0))
+            for motor_id, gains in enumerate(PID_PARAMS, 1):
+                print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((phase, motor_id) + tuple(gains) + (80 if phase == 5 else period,)))
             time.sleep(3)
             cache.clear()
             pca.duty = cached_duty if cached else original_duty
@@ -169,10 +173,8 @@ def run(armed: bool = False, seconds: int = 10) -> None:
             previous_tick = start
             stats = [0] * 13
             stepped = False
-            previous_print_us = 0
+            previous_print_us = -1
             last_print = start
-            last_counts = [encoder.get_count() for encoder in controller._encoders]
-            last_motion = [start] * 4
             while time.ticks_diff(time.ticks_ms(), start) < (seconds + 1) * 1000:
                 if time.ticks_diff(time.ticks_ms(), deadline) < 0:
                     time.sleep_ms(1)
@@ -186,12 +188,14 @@ def run(armed: bool = False, seconds: int = 10) -> None:
                     controller.set_target_rpms(TARGETS)
                     controller.start_all()
                     stepped = True
-                    last_motion = [now] * 4
                     print("STEP,%d,%d" % (phase, elapsed))
                 totals[0] = totals[1] = 0
                 begin = time.ticks_us()
                 controller.update()
                 loop_us = time.ticks_diff(time.ticks_us(), begin)
+                faults = controller.get_faults()
+                if faults:
+                    raise RuntimeError("Latched feedback fault; inspect before restarting")
                 stats[0] += 1
                 stats[1] += loop_us
                 stats[2] += totals[0]
@@ -209,13 +213,6 @@ def run(armed: bool = False, seconds: int = 10) -> None:
                 rpms = tuple(controller.get_motor_rpm(i) for i in range(1, 5))
                 if any(abs(rpm) > 180 for rpm in rpms):
                     raise RuntimeError("Unexpected speed")
-                for i, encoder in enumerate(controller._encoders):
-                    count = encoder.get_count()
-                    if count != last_counts[i]:
-                        last_motion[i] = now
-                    last_counts[i] = count
-                    if stepped and time.ticks_diff(now, last_motion[i]) > 2500 and abs(controller._pwms[i]) > 25:
-                        raise RuntimeError("No encoder movement for 2.5 seconds")
                 if time.ticks_diff(now, last_print) < 100:
                     continue
                 last_print = now
@@ -244,8 +241,14 @@ def run(armed: bool = False, seconds: int = 10) -> None:
                 except Exception as exc:
                     if error is None:
                         error = exc
-        if error is not None and not failed:
-            raise error
+        if failed and controller is not None:
+            faults = controller.get_faults()
+            if faults:
+                print("FAULT", faults)
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
 
 
 if __name__ == "__main__":

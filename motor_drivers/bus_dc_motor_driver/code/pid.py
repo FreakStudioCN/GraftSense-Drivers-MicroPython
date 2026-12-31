@@ -104,6 +104,7 @@ class PID:
         self.integral_max = integral_limit[1]
 
         self.last_error = 0
+        self._has_previous_error = False
 
         self.integral = 0
 
@@ -166,8 +167,8 @@ class PID:
 
         i = self.ki * self.integral
 
-        # 微分项
-        derivative = (error - self.last_error) / dt
+        # 首次采样没有前一帧误差，避免把启动目标当作一帧内的误差变化。
+        derivative = (error - self.last_error) / dt if self._has_previous_error else 0
 
         d = self.kd * derivative
 
@@ -184,6 +185,7 @@ class PID:
             output = self.output_min
 
         self.last_error = error
+        self._has_previous_error = True
 
         self.output = output
 
@@ -295,6 +297,7 @@ class PID:
         """
 
         self.last_error = 0
+        self._has_previous_error = False
 
         self.integral = 0
 

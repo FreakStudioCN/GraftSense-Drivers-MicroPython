@@ -65,6 +65,7 @@ def run() -> None:
     i2c, pca = _prepare_hardware()
     motor = None
     voltage_monitor = None
+    failed = True
     try:
         if MODE == "legacy":
             # 旧位置参数仍可用；新示例选择默认低电平停止，避免默认全高刹车。
@@ -101,8 +102,6 @@ def run() -> None:
             if not 6 < motor.get_voltage() < 9:
                 raise RuntimeError("Check supply; this example expects 7.4 V motor system")
             motor.set_target_rpms(TARGET_RPMS)
-            for i in range(1, 5):
-                motor.set_pid(i, 0.15, 0.6, 0)
             motor.start_all()
             start = time.ticks_ms()
             print("elapsed_ms,id,target_rpm,actual_rpm,pwm,count,direction,voltage")
@@ -110,8 +109,7 @@ def run() -> None:
                 if motor.update():
                     faults = motor.get_faults()
                     if faults:
-                        print("Latched motor fault:", faults)
-                        break
+                        raise RuntimeError("Inspect feedback before restarting")
                     voltage = motor.get_voltage()
                     if not 6 < voltage < 9:
                         raise RuntimeError("Supply outside example range")
@@ -131,6 +129,7 @@ def run() -> None:
                             )
                         )
                 time.sleep_ms(5)
+        failed = False
     except KeyboardInterrupt:
         print("Interrupted")
         raise
@@ -141,24 +140,25 @@ def run() -> None:
         print("Motor example failed:", exc)
         raise
     finally:
-        try:
-            if motor is not None:
+        # motor.deinit() 先停机再释放编码器，其余资源由示例持有。
+        error = None
+        for resource in (motor, voltage_monitor, pca, i2c):
+            if resource is not None and hasattr(resource, "deinit"):
                 try:
-                    motor.stop_all()
-                    if MODE == "pid":
-                        motor.set_target_rpms((0, 0, 0, 0))
-                finally:
-                    motor.deinit()
-        finally:
-            # 本示例拥有 ADC；驱动兼容入口不释放调用方注入的监测器。
-            try:
-                if voltage_monitor is not None:
-                    voltage_monitor.deinit()
-            finally:
-                pca.deinit()
-                if hasattr(i2c, "deinit"):
-                    i2c.deinit()
-        print("All configured motors stopped; resources released")
+                    resource.deinit()
+                except Exception as exc:
+                    error = error or exc
+        # update 可能在故障停机写入时抛错；清理不清除锁存记录。
+        if failed and motor is not None:
+            faults = motor.get_faults()
+            if faults:
+                print("Latched motor fault:", faults)
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("Motor cleanup completed")
 
 
 if __name__ == "__main__":

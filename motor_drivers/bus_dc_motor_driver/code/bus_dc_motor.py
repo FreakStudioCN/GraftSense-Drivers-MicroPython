@@ -73,13 +73,13 @@ class BusDCMotor:
             pca9685: 调用方提供的 PCA9685 实例 / Caller-owned PCA9685.
             motor_count: 电机数量 1..4 / Number of motors, 1..4.
             encoder_pins: 按 ID 排列的 GPIO A/B 对；None 禁用反馈 / Pin pairs, or None.
-            pid_params: 按 ID 排列的 (Kp, Ki, Kd) / Gain triples in motor-ID order.
+            pid_params: 按 ID 排列的非负 (Kp, Ki, Kd) / Nonnegative gain triples in motor-ID order.
             voltage_monitor: 电压监测实例或 None；本类不拥有 ADC / Borrowed monitor or None.
             ppr: A 相上升沿计数时电机轴每圈脉冲数 / A-rising counts per motor revolution.
             gear_ratio: 电机轴到输出轴减速比 / Motor-to-output reduction ratio.
             control_period_ms: 两次闭环更新最小间隔 ms / Minimum loop interval in ms.
             output_limit: 输出下限、上限，PWM 百分比 / Output bounds in PWM percent.
-            integral_limit: 积分状态下限、上限；尚未乘 Ki / Integral-state bounds before Ki.
+            integral_limit: 积分状态上下限（RPM·s），尚未乘 Ki / Integral bounds in RPM·s before Ki.
             startup_brake: True 保留原库八通道全高刹车 / Legacy eight-channel brake if True.
             pwm_frequency: 整片共用 PWM 频率，24..1526 Hz / Shared chip PWM frequency in Hz.
             feedback_protection: 编码器模式默认保护，dict配置或False禁用 / Default encoder protection, configuration dict, or False.
@@ -111,6 +111,11 @@ class BusDCMotor:
             raise ValueError("One A/B pin pair per motor is required")
         if pid_params is not None and (encoder_pins is None or len(pid_params) != motor_count):
             raise ValueError("PID parameters require matching encoder configuration")
+        if pid_params is not None:
+            pid_params = tuple(tuple(gains) for gains in pid_params)
+            for kp, ki, kd in pid_params:
+                if any(_finite(value, "PID gain") < 0 for value in (kp, ki, kd)):
+                    raise ValueError("PID gains must be nonnegative")
         if feedback_protection is not None and type(feedback_protection) is not bool and not isinstance(feedback_protection, dict):
             raise ValueError("feedback_protection must be a dict, bool or None")
         self.pca9685 = pca9685
@@ -121,6 +126,7 @@ class BusDCMotor:
         self._pwms = [0.0] * motor_count
         self._period = control_period_ms
         self._last_update = time.ticks_ms()
+        brake_started = False
         try:
             # 保留原库整片频率设置，构造器不能与舵机频率独立共用。
             self.pca9685.freq(pwm_frequency)
@@ -141,6 +147,7 @@ class BusDCMotor:
                 )
             if startup_brake:
                 # 原构造器即使 motor_count 小于四，也会将全部八通道置高。
+                brake_started = True
                 for channel in range(8):
                     self.pca9685.duty(channel, 4095)
                 self._modes = ["brake"] * motor_count
@@ -149,8 +156,15 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
+            if brake_started:
+                # stop_all 仅覆盖已配置路，旧接口启动刹车还会写其余通道。
+                for channel in range(2 * motor_count, 8):
+                    try:
+                        self.pca9685.duty(channel, 0)
+                    except Exception as stop_error:
+                        print("Startup brake cleanup failed on channel", channel, stop_error)
             if self._controller is not None:
                 try:
                     self._controller.deinit()
@@ -201,7 +215,10 @@ class BusDCMotor:
             self._modes[i] = "open"
             self._pwms[i] = speed * 100 / 4095 * (1 if direction == 0 else -1)
         except BaseException:
-            self.stop_all()
+            try:
+                self.stop_all()
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def stop_motor(self, motor_id: int) -> None:
@@ -275,7 +292,10 @@ class BusDCMotor:
             self.pca9685.duty(2 * i + 1, 4095)
             self._modes[i] = "brake"
         except BaseException:
-            self.stop_all()
+            try:
+                self.stop_all()
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def stop_all(self) -> None:
@@ -457,7 +477,10 @@ class BusDCMotor:
             for motor_id in range(1, self.motor_count + 1):
                 self.start_motor(motor_id)
         except BaseException:
-            self.stop_all()
+            try:
+                self.stop_all()
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def get_motor_rpm(self, motor_id: int) -> float:
@@ -642,8 +665,8 @@ class BusDCMotor:
         except BaseException:
             try:
                 self.stop_all()
-            except Exception:
-                pass
+            except Exception as stop_error:
+                print("Motor stop failed; outputs unconfirmed:", stop_error)
             raise
 
     def configure_feedback_protection(self, **settings: object) -> None:

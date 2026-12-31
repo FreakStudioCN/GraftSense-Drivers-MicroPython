@@ -110,7 +110,7 @@ def run() -> None:
                 if motor.update():
                     faults = motor.get_faults()
                     if faults:
-                        raise RuntimeError("Latched motor fault: %s" % (faults,))
+                        raise RuntimeError("Latched motor fault; inspect before restarting")
                     fields = motor.get_telemetry()
                     modes = motor.get_modes()
                     supply = motor.get_voltage()
@@ -158,7 +158,7 @@ def run() -> None:
 
         # 参数和目标在统一入口设置，但显式 start 才开始 PID。
         for target in (30, -30):
-            motor.set_pid(1, 0.15, 0.6, 0)
+            motor.set_pid(1, *PID_PARAMS[0])
             motor.set_target_rpm(1, target)
             assert read_pairs(pca)[:2] == [(0, 4096)] * 2
             motor.start_motor(1)
@@ -170,7 +170,7 @@ def run() -> None:
         motor.set_motor_speed(1, 1900, 0)
         motor.set_target_rpm(2, 30)
         motor.start_motor(2)
-        sample("mixed_open_pid", 3)
+        sample("mixed_open_pid", 8)
         assert read_pairs(pca)[:2] == [(0, 1900), (0, 4096)]
         motor.stop_all()
         sample("pause", 2)
@@ -206,9 +206,16 @@ def run() -> None:
                 except Exception as exc:
                     if error is None:
                         error = exc
-        if error is not None and not failed:
-            raise error
-        print("All configured motors stopped; owned resources released")
+        if failed and motor is not None:
+            faults = motor.get_faults()
+            if faults:
+                print("FAULT", faults)
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("Motor cleanup completed")
 
 
 if __name__ == "__main__":

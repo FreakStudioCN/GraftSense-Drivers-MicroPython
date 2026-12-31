@@ -166,8 +166,8 @@ def switch_reference(controller: object, writer: object, targets: tuple, optimiz
     except BaseException:
         try:
             emergency_stop(controller, writer)
-        except Exception:
-            pass
+        except Exception as stop_error:
+            print("Emergency stop failed; outputs unconfirmed:", stop_error)
         raise
 
 
@@ -402,11 +402,12 @@ def run(armed: bool = False, seconds: int = 12) -> None:
     if not armed:
         print("Motion disabled. Launch explicitly from the PC tool.")
         return
-    if not 8 <= seconds <= 20:
-        raise ValueError("I2C comparison duration must be 8..20 seconds")
+    if not 10 <= seconds <= 20:
+        raise ValueError("I2C comparison duration must be 10..20 seconds")
     pca = bus = controller = voltage = writer = None
     mode2 = None
     failed = False
+    batch_error = None
     try:
         pca = create_pca()
         bus = pca.i2c
@@ -469,10 +470,8 @@ def run(armed: bool = False, seconds: int = 12) -> None:
             previous = last_print = last_verify = start
             stage = 0
             targets = (0, 0, 0, 0)
-            counts = [encoder.get_count() for encoder in controller._encoders]
-            moved_at = [start] * 4
-            step_at = start
-            print_us = writes = payload_bytes = verified = over_budget = 0
+            print_us = -1
+            writes = payload_bytes = verified = over_budget = 0
             while True:
                 if time.ticks_diff(time.ticks_ms(), deadline) < 0:
                     time.sleep_ms(1)
@@ -514,8 +513,6 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                     switch_reference(controller, writer, targets, mode != "legacy_sync", parts)
                     event_writes = totals[2]
                     stage = selected
-                    step_at = now
-                    moved_at = [now] * 4
                     if mode != "frame_deferred":
                         begin = time.ticks_us()
                         print("STEP,%d,%d,%d" % (phase, elapsed, stage))
@@ -526,15 +523,21 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 try:
                     controller.update()
                     writer.flush()
-                except BaseException:
+                except BaseException as exc:
+                    if writer.mode == "batch":
+                        batch_error = exc
                     try:
                         writer.stop()
-                    except Exception:
-                        pass
+                    except Exception as stop_error:
+                        print("Motor stop failed; outputs unconfirmed:", stop_error)
                     raise
                 core_us = time.ticks_diff(time.ticks_us(), begin)
+                faults = controller.get_faults()
+                if faults:
+                    raise RuntimeError("Latched feedback fault; inspect before restarting")
                 parts[6] = core_us
-                hist["i2c"].add(totals[0])
+                control_i2c_us = totals[0]  # 与控制耗时使用同一范围，排除后续校验回读。
+                hist["i2c"].add(control_i2c_us)
                 hist["core"].add(core_us)
                 hist["period"].add(dt * 1000)
                 writes += totals[2]
@@ -555,18 +558,11 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 rpms = [controller.get_motor_rpm(i) for i in range(1, 5)]
                 if any(abs(rpm) > 180 for rpm in rpms):
                     raise RuntimeError("Unexpected motor speed")
-                for i, encoder in enumerate(controller._encoders):
-                    count = encoder.get_count()
-                    if count != counts[i]:
-                        moved_at[i] = now
-                    counts[i] = count
-                    if stage and time.ticks_diff(now, step_at) > 4000 and time.ticks_diff(now, moved_at[i]) > 2500 and abs(controller._pwms[i]) > 25:
-                        raise RuntimeError("No encoder movement under drive")
                 parts[10] = time.ticks_diff(time.ticks_us(), checks_begin)
                 if time.ticks_diff(now, last_print) >= 100:
                     last_print = now
                     values = (
-                        [phase, 20, elapsed] + list(targets) + rpms + list(controller._pwms) + [supply, core_us, totals[0], totals[1], print_us, dt]
+                        [phase, 20, elapsed] + list(targets) + rpms + list(controller._pwms) + [supply, core_us, control_i2c_us, totals[1], print_us, dt]
                     )
                     begin = time.ticks_us()
                     print("D,%d,%d,%d,%.1f,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%d,%d,%d,%d,%d" % tuple(values))
@@ -617,13 +613,28 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 bus = I2C(0, scl=Pin(9), sda=Pin(10), freq=400000)
                 if mode2 is not None:
                     bus.writeto_mem(0x4F, 1, bytes((mode2,)))
+            except Exception as exc:
+                if error is None:
+                    error = exc
+            try:
                 if hasattr(bus, "deinit"):
                     bus.deinit()
             except Exception as exc:
                 if error is None:
                     error = exc
-        if error is not None and not failed:
-            raise error
+        if failed and controller is not None:
+            faults = controller.get_faults()
+            if faults:
+                # 控制器只看到缓存写入，故障副本还需反映本帧是否提交成功。
+                if batch_error is not None:
+                    for fault in faults:
+                        fault["stop_writes_ok"] = False
+                        fault["stop_error"] = fault["stop_error"] or "Batch not committed: " + str(batch_error)
+                print("FAULT", faults)
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
 
 
 if __name__ == "__main__":
