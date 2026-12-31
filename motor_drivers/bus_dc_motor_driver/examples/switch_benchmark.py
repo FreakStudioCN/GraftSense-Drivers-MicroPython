@@ -407,6 +407,7 @@ def run(armed: bool = False, seconds: int = 12) -> None:
     pca = bus = controller = voltage = writer = None
     mode2 = None
     failed = False
+    batch_error = None
     try:
         pca = create_pca()
         bus = pca.i2c
@@ -526,7 +527,9 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 try:
                     controller.update()
                     writer.flush()
-                except BaseException:
+                except BaseException as exc:
+                    if writer.mode == "batch":
+                        batch_error = exc
                     try:
                         writer.stop()
                     except Exception as stop_error:
@@ -632,6 +635,11 @@ def run(armed: bool = False, seconds: int = 12) -> None:
         if failed and controller is not None:
             faults = controller.get_faults()
             if faults:
+                # 控制器只看到缓存写入，故障副本还需反映本帧是否提交成功。
+                if batch_error is not None:
+                    for fault in faults:
+                        fault["stop_writes_ok"] = False
+                        fault["stop_error"] = fault["stop_error"] or "Batch not committed: " + str(batch_error)
                 print("FAULT", faults)
         if error is not None:
             if not failed:
