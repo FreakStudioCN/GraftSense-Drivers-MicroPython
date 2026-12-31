@@ -147,11 +147,11 @@ def run(armed: bool = False, seconds: int = 10) -> None:
             return result
 
         print("META,motor_shaft_ppr=%s,gear_ratio=%s,counts_per_output_rev=%s" % (PPR, GEAR_RATIO, PPR * GEAR_RATIO))
-        for motor_id, gains in enumerate(PID_PARAMS, 1):
-            print("META,motor=%d,kp=%s,ki=%s,kd=%s" % ((motor_id,) + tuple(gains)))
         for phase, (period, cached) in enumerate(((100, False), (30, False), (20, False), (20, True), (20, True)), 1):
             controller.stop_all()
             controller.set_target_rpms((0, 0, 0, 0))
+            for motor_id, gains in enumerate(PID_PARAMS, 1):
+                print("MOTOR_CONFIG,%d,%d,%s,%s,%s,%d" % ((phase, motor_id) + tuple(gains) + (80 if phase == 5 else period,)))
             time.sleep(3)
             cache.clear()
             pca.duty = cached_duty if cached else original_duty

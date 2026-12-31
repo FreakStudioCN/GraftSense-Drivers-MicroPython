@@ -193,6 +193,7 @@ def main() -> None:
     device_stats = {}
     configs = {}
     motor_configs = {}
+    encoder_config = {}
     startup_i = {}
     bus_configs = {}
     active_transport = {}
@@ -217,6 +218,8 @@ def main() -> None:
                         if len(values) == len(COLUMNS):
                             events.put(values)
                     elif text:
+                        if text.startswith("META,motor_shaft_ppr="):
+                            encoder_config.update(dict(field.split("=", 1) for field in text.split(",")[1:] if "=" in field))
                         if text.startswith("BUS_CONFIG,"):
                             fields = text.split(",")
                             bus_configs[int(fields[1])] = dict(frequency=int(fields[2]), mode=fields[3])
@@ -498,6 +501,7 @@ def main() -> None:
                     bus_configs=bus_configs,
                     response_metrics_scope="latest_constant_reference_segment",
                     motor_configs=motor_configs,
+                    encoder_config=encoder_config,
                     startup_i_percent=startup_i,
                     errors=errors,
                     video_frames=count,
