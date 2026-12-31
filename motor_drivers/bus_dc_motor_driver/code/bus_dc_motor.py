@@ -126,6 +126,7 @@ class BusDCMotor:
         self._pwms = [0.0] * motor_count
         self._period = control_period_ms
         self._last_update = time.ticks_ms()
+        brake_started = False
         try:
             # 保留原库整片频率设置，构造器不能与舵机频率独立共用。
             self.pca9685.freq(pwm_frequency)
@@ -146,6 +147,7 @@ class BusDCMotor:
                 )
             if startup_brake:
                 # 原构造器即使 motor_count 小于四，也会将全部八通道置高。
+                brake_started = True
                 for channel in range(8):
                     self.pca9685.duty(channel, 4095)
                 self._modes = ["brake"] * motor_count
@@ -156,6 +158,13 @@ class BusDCMotor:
                 self.stop_all()
             except Exception as stop_error:
                 print("Motor stop failed; outputs unconfirmed:", stop_error)
+            if brake_started:
+                # stop_all 仅覆盖已配置路，旧接口启动刹车还会写其余通道。
+                for channel in range(2 * motor_count, 8):
+                    try:
+                        self.pca9685.duty(channel, 0)
+                    except Exception as stop_error:
+                        print("Startup brake cleanup failed on channel", channel, stop_error)
             if self._controller is not None:
                 try:
                     self._controller.deinit()
