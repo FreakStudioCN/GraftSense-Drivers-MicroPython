@@ -468,7 +468,7 @@ def main() -> None:
             summary[phase]["timing_ms"] = {}
             for col, name in enumerate(COLUMNS[16:20], 16):
                 values = a[a[:, col] >= 0, col] / 1000
-                summary[phase]["timing_ms"][name] = (
+                summary[phase]["timing_ms"][name.removesuffix("_us") + "_ms"] = (
                     dict(mean=float(np.mean(values)), p95=float(np.percentile(values, 95)), max=float(np.max(values)))
                     if values.size
                     else None
