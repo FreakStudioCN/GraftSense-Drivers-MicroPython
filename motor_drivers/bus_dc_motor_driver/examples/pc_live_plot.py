@@ -397,7 +397,7 @@ def main() -> None:
                     if bus_configs:
                         title.set_text(f"I2C case {int(phase)} | {bus_configs[int(phase)]} | fixed per-motor PI")
                     if public_example:
-                        title.set_text(f"BusDCMotor public example: {args.profile} | stage {int(phase)} | online reversal")
+                        title.set_text(f"BusDCMotor public example: {args.profile} | stage {int(phase)}")
                     for i, (target, actual) in enumerate(lines):
                         target.set_data(a[:, 2] / 1000, a[:, 3 + i])
                         actual.set_data(a[:, 2] / 1000, a[:, 7 + i])
@@ -420,6 +420,8 @@ def main() -> None:
                                     else "Live estimate; final result uses full record"
                                 )
                             )
+                        else:
+                            labels[i].set_text("Zero target: overshoot and settling not applicable")
                     costs = np.mean(a[-min(50, len(a)) :, 16:20], axis=0) / 1000
                     feedback_note = (
                         "Phase 5 uses an explicit 80ms speed window; phases 1-4 use raw feedback. Timing includes profiling overhead."
