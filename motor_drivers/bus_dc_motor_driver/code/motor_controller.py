@@ -153,6 +153,7 @@ class MotorController:
             raise
         self._last_counts = [encoder.get_count() for encoder in self._encoders]
         self._last_time = time.ticks_ms()
+        self._pid_time = [self._last_time] * count
 
     def set_target_rpm(self, motor_id: int, rpm: float) -> None:
         """设置带符号目标 RPM；不自动启动电机。
@@ -263,6 +264,7 @@ class MotorController:
         if not self._pids[index].enabled:
             self._reset_guard(index)
             self._guard_start[index] = time.ticks_ms()
+            self._pid_time[index] = self._guard_start[index]
             self._guard_count[index] = self._encoders[index].get_count()
             target = self._pids[index].target
             self._guard_sign[index] = (target > 0) - (target < 0)
@@ -469,7 +471,10 @@ class MotorController:
                 if self._all_faulted or self._faults[index] is not None:
                     continue
                 if selected is None or index in selected:
-                    pwm = pid.update(self._rpms[index], dt)
+                    # 测速每轮都采样，PID 只在选中时计算，首次从该路使能起算。
+                    pid_dt = time.ticks_diff(now, self._pid_time[index]) / 1000
+                    pwm = pid.update(self._rpms[index], pid_dt)
+                    self._pid_time[index] = now
                     self._pwms[index] = pwm
                     if self._check_feedback(index, counts[index], now, pwm):
                         if self._all_faulted:
