@@ -247,7 +247,6 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                 loop_us = time.ticks_diff(time.ticks_us(), begin)
                 faults = controller.get_faults()
                 if faults:
-                    print("FAULT", faults)
                     raise RuntimeError("Latched feedback fault; inspect before restarting")
                 stats[0] += 1
                 stats[1] += loop_us
@@ -308,6 +307,10 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                 except Exception as exc:
                     if error is None:
                         error = exc
+        if failed and controller is not None:
+            faults = controller.get_faults()
+            if faults:
+                print("FAULT", faults)
         if error is not None:
             if not failed:
                 raise error

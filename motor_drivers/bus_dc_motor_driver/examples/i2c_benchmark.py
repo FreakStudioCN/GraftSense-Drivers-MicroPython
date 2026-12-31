@@ -407,13 +407,12 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                 except BaseException:
                     try:
                         writer.stop()
-                    except Exception:
-                        pass
+                    except Exception as stop_error:
+                        print("Motor stop failed; outputs unconfirmed:", stop_error)
                     raise
                 core_us = time.ticks_diff(time.ticks_us(), begin)
                 faults = controller.get_faults()
                 if faults:
-                    print("FAULT", faults)
                     raise RuntimeError("Latched feedback fault; inspect before restarting")
                 hist["i2c"].add(totals[0])
                 hist["core"].add(core_us)
@@ -483,6 +482,10 @@ def run(armed: bool = False, seconds: int = 12) -> None:
             except Exception as exc:
                 if error is None:
                     error = exc
+        if failed and controller is not None:
+            faults = controller.get_faults()
+            if faults:
+                print("FAULT", faults)
         if error is not None:
             if not failed:
                 raise error

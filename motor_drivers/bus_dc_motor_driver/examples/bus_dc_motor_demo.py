@@ -110,7 +110,7 @@ def run() -> None:
                 if motor.update():
                     faults = motor.get_faults()
                     if faults:
-                        raise RuntimeError("Latched motor fault: %s" % (faults,))
+                        raise RuntimeError("Latched motor fault; inspect before restarting")
                     fields = motor.get_telemetry()
                     modes = motor.get_modes()
                     supply = motor.get_voltage()
@@ -206,6 +206,10 @@ def run() -> None:
                 except Exception as exc:
                     if error is None:
                         error = exc
+        if failed and motor is not None:
+            faults = motor.get_faults()
+            if faults:
+                print("FAULT", faults)
         if error is not None:
             if not failed:
                 raise error
