@@ -270,7 +270,6 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
             last_print = start
             last_counts = [encoder.get_count() for encoder in controller._encoders]
             last_motion = [start] * 4
-            has_moved = [False] * 4
             step_at = start
             while time.ticks_diff(time.ticks_ms(), start) < (seconds + 1) * 1000:
                 if time.ticks_diff(time.ticks_ms(), deadline) < 0:
@@ -293,7 +292,6 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                     prime_integral(controller, targets)
                     print("STARTUP_I,%d,%.1f" % (phase, STARTUP_I_PERCENT))
                     step_at = now
-                    has_moved = [False] * 4
                     stepped = True
                     last_motion = [now] * 4
                     print("STEP,%d,%d" % (phase, elapsed))
@@ -339,12 +337,10 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                     count = encoder.get_count()
                     if count != last_counts[i]:
                         last_motion[i] = now
-                        if stepped:
-                            has_moved[i] = True
                     last_counts[i] = count
                     if (
                         stepped
-                        and (has_moved[i] or time.ticks_diff(now, step_at) > 4000)
+                        and time.ticks_diff(now, step_at) >= 4000
                         and time.ticks_diff(now, last_motion[i]) > 2500
                         and abs(controller._pwms[i]) > 25
                     ):

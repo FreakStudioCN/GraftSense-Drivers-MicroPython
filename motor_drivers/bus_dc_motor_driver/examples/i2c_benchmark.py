@@ -307,8 +307,8 @@ def run(armed: bool = False, seconds: int = 12) -> None:
     if not armed:
         print("Motion disabled. Launch explicitly from the PC tool.")
         return
-    if not 8 <= seconds <= 20:
-        raise ValueError("I2C comparison duration must be 8..20 seconds")
+    if not 10 <= seconds <= 20:
+        raise ValueError("I2C comparison duration must be 10..20 seconds")
     pca = bus = controller = voltage = writer = None
     mode2 = None
     failed = False

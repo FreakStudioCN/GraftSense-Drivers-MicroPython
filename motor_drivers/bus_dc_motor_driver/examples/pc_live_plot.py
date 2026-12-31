@@ -179,7 +179,7 @@ def main() -> None:
     parser.add_argument("--run", action="store_true", help="deploy and move motors; required")
     args = parser.parse_args()
     public_example = args.profile in ("single_motor_pid_demo", "four_motor_pid_demo")
-    minimum = 8 if args.profile in ("i2c_benchmark", "switch_benchmark") else 5
+    minimum = 10 if args.profile in ("i2c_benchmark", "switch_benchmark") else 5
     if not minimum <= args.seconds <= 20:
         parser.error(f"Duration must be {minimum}..20 seconds")
     if not args.run:
