@@ -176,9 +176,12 @@ def run_profile(stages: tuple, armed: bool = False) -> None:
                     resource.deinit()
                 except Exception as exc:
                     error = error or exc
-        if error is not None and not failed:
-            raise error
-        print("PUBLIC_EXAMPLE_CLEANUP,four_motor_pid_demo")
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("PUBLIC_EXAMPLE_CLEANUP,four_motor_pid_demo")
 
 
 def run(armed: bool = False, seconds: int = 6) -> None:

@@ -626,8 +626,10 @@ def run(armed: bool = False, seconds: int = 12) -> None:
             except Exception as exc:
                 if error is None:
                     error = exc
-        if error is not None and not failed:
-            raise error
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
 
 
 if __name__ == "__main__":

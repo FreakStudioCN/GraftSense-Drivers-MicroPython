@@ -197,7 +197,6 @@ def run() -> None:
                 if motor.update():
                     faults = motor.get_faults()
                     if faults:
-                        print("Latched motor fault:", faults)
                         raise RuntimeError("Inspect feedback before restarting")
                     voltage = motor.get_voltage()
                     if not 6 < voltage < 9:
@@ -237,6 +236,11 @@ def run() -> None:
                     resource.deinit()
                 except Exception as exc:
                     error = error or exc
+        # update 可能在故障停机写入时抛错；清理不清除锁存记录。
+        if failed and motor is not None:
+            faults = motor.get_faults()
+            if faults:
+                print("Latched motor fault:", faults)
         if error is not None:
             if not failed:
                 raise error
