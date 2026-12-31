@@ -153,6 +153,7 @@ def run() -> None:
     i2c, pca = _prepare_hardware()
     motor = None
     voltage_monitor = None
+    failed = True
     try:
         if MODE == "legacy":
             # 旧位置参数仍可用；新示例选择默认低电平停止，避免默认全高刹车。
@@ -217,6 +218,7 @@ def run() -> None:
                             )
                         )
                 time.sleep_ms(5)
+        failed = False
     except KeyboardInterrupt:
         print("Interrupted")
         raise
@@ -227,24 +229,20 @@ def run() -> None:
         print("Motor example failed:", exc)
         raise
     finally:
-        try:
-            if motor is not None:
+        # motor.deinit() 先停机再释放编码器，其余资源由示例持有。
+        error = None
+        for resource in (motor, voltage_monitor, pca, i2c):
+            if resource is not None and hasattr(resource, "deinit"):
                 try:
-                    motor.stop_all()
-                    if MODE == "pid":
-                        motor.set_target_rpms((0, 0, 0, 0))
-                finally:
-                    motor.deinit()
-        finally:
-            # 本示例拥有 ADC；驱动兼容入口不释放调用方注入的监测器。
-            try:
-                if voltage_monitor is not None:
-                    voltage_monitor.deinit()
-            finally:
-                pca.deinit()
-                if hasattr(i2c, "deinit"):
-                    i2c.deinit()
-        print("Motor cleanup completed")
+                    resource.deinit()
+                except Exception as exc:
+                    error = error or exc
+        if error is not None:
+            if not failed:
+                raise error
+            print("Motor cleanup failed:", error)
+        else:
+            print("Motor cleanup completed")
 
 
 if __name__ == "__main__":
@@ -353,7 +351,7 @@ if faults:
     # 由应用决定何时重新启动：motor.start_all()
 ```
 
-检测仅针对本次被选中更新的PID输出：PID已使能、目标非零、实际计算的PWM绝对值严格大于阈值时，持续无计数达到超时，且启动/换向宽限已结束，才锁存 `no_feedback`。脉冲变化或输出降到阈值以下会重置连续无反馈计时；重复start或重复设置同方向目标不会重开宽限，反向/零到非零、正常停止后再启动会重新建立检测状态。宽限和超时并行计时，不是简单相加；时间比较用ticks_diff，配置必须小于该计时器半周期。若输出限幅不超过阈值，检测条件不会成立，应调整阈值。
+检测仅针对本次被选中更新的PID输出：PID已使能、目标非零、实际计算的PWM绝对值严格大于阈值时，持续无计数达到超时，且启动/换向宽限已结束，才锁存 `no_feedback`。脉冲变化或输出降到阈值以下会重置连续无反馈计时；重复start或重复设置同方向目标不会重开宽限，反向/零到非零、正常停止后再启动会重新建立检测状态。宽限和超时并行计时，不是简单相加；时间比较用ticks_diff，配置必须小于该计时器半周期。若输出限幅或 PID 能达到的输出不超过阈值，检测条件不会成立。更改增益时，需一起核对积分限幅、目标和保护阈值。例如只把整定表的 M2 增益 (0.25, 0.25, 0) 填入 main.py，目标绝对值 40 RPM、从静止持续无反馈时，输出最大为 0.25 × 40 + 0.25 × 50 = 22.5%，无法触发默认 25% 检测。整定脚本另用 ±150 RPM·s 积分限幅和起步预置，不能只复制增益。
 
 故障原因叫“无反馈”，不直接断言堵转：断线、接线错误或机械问题都可能表现为无计数。默认 `stop_policy="all"` 会禁用全部PID、清积分/输出并尽力关闭全部配置通道，包括兼容入口中同时运行的开环电机；`"motor"` 只停故障路；若更新或停机过程出现异常，则升级为尽力全停并锁住故障范围。故障后持续update、改目标或恢复脉冲都不会自行恢复；故障范围内的start、开环驱动和刹车调用会拒绝，须先clear_faults再显式start。普通stop不会清故障。
 

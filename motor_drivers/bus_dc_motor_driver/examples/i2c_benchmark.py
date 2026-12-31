@@ -411,6 +411,10 @@ def run(armed: bool = False, seconds: int = 12) -> None:
                         pass
                     raise
                 core_us = time.ticks_diff(time.ticks_us(), begin)
+                faults = controller.get_faults()
+                if faults:
+                    print("FAULT", faults)
+                    raise RuntimeError("Latched feedback fault; inspect before restarting")
                 hist["i2c"].add(totals[0])
                 hist["core"].add(core_us)
                 hist["period"].add(dt * 1000)

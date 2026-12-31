@@ -245,6 +245,10 @@ def run(armed: bool = False, seconds: int = 10, profiles: object = None, target_
                 begin = time.ticks_us()
                 controller.update()
                 loop_us = time.ticks_diff(time.ticks_us(), begin)
+                faults = controller.get_faults()
+                if faults:
+                    print("FAULT", faults)
+                    raise RuntimeError("Latched feedback fault; inspect before restarting")
                 stats[0] += 1
                 stats[1] += loop_us
                 stats[2] += totals[0]
